@@ -54,9 +54,10 @@ A high-performance, automated toolkit for running AI tools — [OpenClaw](https:
 - **Optimization**: Automatically detects system RAM and recommends appropriate memory limits (512MB to 2048MB) for Node.js and n8n workloads.
 - **Package Managers**: Supports both **npm** (Standard) and **pnpm** (High Efficiency) for Node.js-based tools.
 - **Process Management**: Supports **PM2** (Recommended) and **termux-services** (Native).
-- **App client**: The optional [Android app](#-android-app-apk) needs Android 9.0+ and a Termux installed from F-Droid (not the Play Store build).
 
-> ⚠️ **Architecture Warning**: Tools that depend on Rust-compiled Python extensions (Hermes, Nanobot) are **not supported** on `armv8l`/`armv7l` devices because upstream `maturin` rejects the architecture and pre-built wheels require glibc (not Android's bionic libc).
+> ⚠️ **Architecture Warning**: Tools that depend on Rust-compiled Python extensions (Hermes, Nanobot) are **not supported** on `armv8l`/`armv7l` devices because upstream `maturin` rejects the architecture and pre-built wheels require glibc (not Android's bionic libc). Ollama is 64-bit only as well —
+Termux publishes no `armv8l` package for it. The app reflects all of this: those rows say why
+instead of offering an install that would fail.
 
 ---
 
@@ -104,8 +105,6 @@ Optional, and only if you want the feature it enables:
 - **Notification permission** (Android 13+) — the background watcher's one notification, which is
   how the app tells you a tool stopped.
 - **Termux:Boot** — restores your services after a reboot.
-- **RAM**: the same rule as the terminal tools; Hermes and Nanobot still have no build for
-  `armv8l`/`armv7l`, and the app says so instead of offering an install that would fail.
 
 ### Install
 
@@ -113,8 +112,7 @@ Optional, and only if you want the feature it enables:
 2. Open it and allow your browser or file manager to install unknown apps when Android asks.
 3. Launch **Droid AI** and tap **Set up** — it provisions the toolkit into Termux and reports what
    it is missing if something is.
-4. Do the `allow-external-apps` line above if the app says it cannot reach Termux, then tap
-   **Check again**.
+4. If the app says it cannot reach Termux, set `allow-external-apps` (above) and tap **Check again**.
 
 > ⚠️ **Do not use the app's Update button to cross an OpenClaw version your device cannot run.**
 > Some builds are pinned per device because newer ones cannot migrate their own state on Android
@@ -128,7 +126,7 @@ Optional, and only if you want the feature it enables:
 - **Close other apps** to free up RAM. The installer auto-detects available memory, but Android's Low Memory Killer may terminate Termux if other apps are running.
 - **Connect to Wi-Fi**. Large downloads include Paperclip (~2GB), n8n, and Ollama models. Mobile data plans may be consumed quickly.
 - **Ensure free storage**: Paperclip needs ~2GB free; other tools need ~200–500MB each.
-- **Dependencies auto-installed**: `jq`, `whiptail`, `gum`, `curl`, `git`, `nodejs`, and `postgresql` are installed automatically by the script if missing.
+- **Dependencies auto-installed**: `jq`, `whiptail` and `gum` are installed by the script if missing. `curl`, `git` and `nodejs` are expected to be present already (they are in a normal Termux install); PostgreSQL is installed only when you pick Paperclip.
 
 ---
 
@@ -148,9 +146,9 @@ curl -sSL https://raw.githubusercontent.com/niyazmft/droid-ai-toolkit/main/insta
 
 > 📝 **What happens next:** The script launches an interactive TUI menu (`gum` if available, otherwise `whiptail`). Pick one tool at a time — downloads happen in the terminal. It is safe to re-run the script at any time. Keep Termux open and avoid switching apps during installation, as Android's Low Memory Killer may silently terminate the process. Individual tool installs typically take 2–15 minutes depending on your device and network.
 >
-> 💡 **Smart Repair (v1.5.0+):** If a tool is already installed, the toolkit offers a **[R] Repair** mode. Use this to fix Android-specific patches in seconds without re-downloading the entire package.
->
-> 🔧 **Upgrading OpenClaw to 2026.9.x?** The toolkit automatically runs all required legacy-state migrations (workspace, session store, exec approvals) during **[R] Repair** / **[U] Update** — never run `openclaw doctor --fix` on Android. See [OpenClaw 2026.9.x on Android](#-openclaw-20269x-on-android) for the full patch suite and post-install checklist.
+> 💡 **Already installed?** The toolkit offers **[R] Repair** (re-applies the Android patches, in
+> seconds) and **[U] Update** (latest upstream, patches re-applied). Neither overwrites the patches
+> the way `openclaw update` does — the difference is in **Maintenance → Safe Updates** below.
 
 ### 3. Choose Your Tools
 
@@ -220,30 +218,30 @@ PM2 on Termux has no systemd to hook into, so the command you would normally use
 
 ### OpenClaw — AI Gateway
 
-Multi-channel AI gateway with Telegram, Slack, and Discord support. Automatically patched for Android — see [OpenClaw 2026.9.x on Android](#-openclaw-20269x-on-android) for the complete patch suite and post-install checklist:
-
-- **Koffi patch**: `renameat2` → `rename` to avoid kernel crashes.
-- **Path redirection**: `/tmp/openclaw`, `/usr/bin/npm`, `/bin/node` → Termux paths.
-- **2026.9.x compatibility**: registerHooks, `/tmp`, SQLite-archive hardlinks, process identity, and Telegram `dmPolicy` are all patched/pinned automatically.
-- **Plugin pruning**: Disables 118 stock plugins on install to reduce memory footprint.
+Multi-channel AI gateway with Telegram, Slack, and Discord support. Everything Android-specific —
+the kernel patch, the path redirection, the 2026.9.x state migrations, the plugin pruning — is
+applied for you; the [patch suite](#android-patch-suite) lists each one.
 
 | | |
 |:---|:---|
 | **Install method** | npm/pnpm global |
 | **Architecture** | ✅ All architectures supported |
 | **Memory** | Varies by plugin load; ~512MB minimum |
-| **Critical warning** | Never run `openclaw update` — use toolkit's [R] Repair or [U] Update |
+| **Critical warning** | Never run `openclaw update` — it overwrites the patches. Use **[R] Repair** / **[U] Update** |
 
 ```bash
 openclaw onboard          # Configure API keys (run AFTER install)
 openclaw gateway status   # Check gateway health
 ```
 
-> ⚠️ **NEVER** run `openclaw doctor --fix` while the gateway is running — it fails at gateway service-owner verification (no systemd) and may hang. Decline if the in-chat agent offers to run it. Power users: gateway stopped + env vars — see [Why the Doctor Repair Flow Is Not Needed on Android](#why-the-doctor-repair-flow-is-not-needed-on-android).
+> ⚠️ **Never run `openclaw doctor --fix`** — Android has no service manager for it to take
+> ownership through, so it fails (or hangs) even with the gateway stopped. The migrations it would
+> perform are done by **[R] Repair**; see
+> [why the doctor flow is not needed](#why-the-doctor-repair-flow-is-not-needed-on-android).
 >
-> 💡 **Version Selection (v1.15.3+):** The toolkit now supports installing a **specific OpenClaw version** (e.g. `2026.6.30`) instead of always pulling `@latest`. Use **[V] Install Specific Version** from the OpenClaw menu.
+> 💡 **Version Selection:** The toolkit now supports installing a **specific OpenClaw version** (e.g. `2026.6.30`) instead of always pulling `@latest`. Use **[V] Install Specific Version** from the OpenClaw menu.
 >
-> 💡 **Zulip Plugin (v1.15.3+):** A dedicated sub-menu **[Z] Zulip Plugin** is available under AGENTS → OpenClaw for installing, updating, or uninstalling the Zulip integration (`clawhub:@niyazmft/openclaw-zulip`). You can also pin to a specific plugin version (e.g. `2026.7.0`).
+> 💡 **Zulip Plugin:** A dedicated sub-menu **[Z] Zulip Plugin** is available under AGENTS → OpenClaw for installing, updating, or uninstalling the Zulip integration (`clawhub:@niyazmft/openclaw-zulip`). You can also pin to a specific plugin version (e.g. `2026.7.0`).
 
 ---
 
@@ -254,7 +252,7 @@ AI agent by Nous Research, installed via the official curl installer.
 | | |
 |:---|:---|
 | **Install method** | Upstream curl installer + manual pip fallback |
-| **Architecture** | ❌ Not supported on `armv8l`/`armv7l` (maturin/jiter incompatibility) |
+| **Architecture** | ❌ Not supported on `armv8l`/`armv7l` — [why](#-compatibility) |
 | **Memory** | ~512MB RAM minimum |
 | **Build deps** | python, clang, rust, make, pkg-config, libffi, openssl, binutils |
 
@@ -262,15 +260,25 @@ AI agent by Nous Research, installed via the official curl installer.
 hermes                # Start the agent
 ```
 
-> **💡 Wheel Cache (v1.15.3+):** After your first successful Hermes install, compiled Python wheels (`cryptography`, `Pillow`, `pydantic-core`, `jiter`, etc.) are automatically saved to `~/.hermes/wheel-cache`. Future **[R] Reinstall** or **[U] Update** operations skip compilation entirely and reuse these cached wheels, dropping install time from ~90 minutes to under 2 minutes on the same device.
->
-> **🔧 v1.17.7 Update Safety:** An update can no longer end in a “successful” install that does not start. **[U] Update** and **[F] Fix** verify with `hermes --version`, so a launcher that exists but cannot import (a checkout left with merge conflict markers from an older toolkit's `git stash pop`) is reported and repaired instead of being declared healthy. The same release adds a `sitecustomize.py` shim to the venv that (a) restores `os.link` through libc on Termux Python builds that omit it — upstream expects an `OSError` there, and without it `hermes` died with `source-update completion failed: module 'os' has no attribute 'link'` — and (b) keeps Hermes' own PM dependency sync from replacing the pip-managed venv this toolkit maintains. Memory providers that upstream moved out of core (`honcho`) are installed directly, and a half-built PM store that would put a bundled Python 3.14 ahead of your `python` on `PATH` is removed.
->
-> **🔧 v1.16.0 Update Fix:** Interrupted upstream `hermes update` runs no longer leave the install in recovery mode (stale `.update-incomplete` markers are cleaned), build backends (`maturin`, `pybind11`) are pre-installed so pip can compile new dependency versions from source, and PM2 is restarted with `--interpreter bash` so the Hermes bash wrapper keeps running. *(v1.16.0 stashed the Termux patch around `git pull`; v1.17.6 replaced that with “discard and regenerate”, which is what removed the conflict source entirely.)*
->
-> **🔧 v1.17.6 `pkg upgrade` Resilience:** A Termux `pkg upgrade` that reinstalls the `python` package rewrites the **unversioned** `/usr/bin/python` symlink (3.11 → 3.14). The Hermes virtualenv used to follow it, so its interpreter changed major version while its packages stayed in `venv/lib/python3.11` — every import then failed (`No module named 'pip'` / `'yaml'`) and the gateway restart-looped. The venv's interpreter is now pinned to the **versioned** binary (`$PREFIX/bin/python3.11`), which `pkg upgrade` never rewrites, so upgrades can no longer break it. An already-drifted venv is detected and repaired in place — **[F] Fix** costs one symlink, not a reinstall.
->
-> **🔧 v1.15.7 Update Fix:** The `[U] Update` path for Hermes now bypasses upstream `hermes update` on Termux, which internally uses `uv` — a tool that rejects Android-built wheels and attempts to compile itself from source (causing OOM/hang). Instead, the toolkit performs a manual `git pull origin main` followed by `pip install -e .`, ensuring a clean and reliable update. Stale gateway locks are also cleaned automatically after the process kill.
+**What the toolkit handles for you** — the mechanism lives in [AGENTS.md](./AGENTS.md); this is what
+you get:
+
+- **Wheel cache** — compiled wheels (`cryptography`, `Pillow`, `pydantic-core`, `jiter`, …) are kept
+  in `~/.hermes/wheel-cache`, so a reinstall on the same device skips compilation: ~90 minutes
+  becomes under two.
+- **Updates are proven, not announced** — `[U] Update` and `[F] Fix` end with `hermes --version`. A
+  checkout left with merge-conflict markers by an older toolkit is repaired instead of being
+  declared healthy.
+- **It survives `pkg upgrade`** — the venv's interpreter is pinned to the versioned binary that a
+  Termux upgrade never rewrites; an already-drifted venv is repaired in place (one symlink, not a
+  reinstall).
+- **`os.link` exists, and the venv stays pip-managed** — a venv `sitecustomize.py` restores
+  `os.link` on Python builds that ship without it, and stops Hermes' own package sync from
+  replacing the venv this toolkit maintains.
+- **Memory providers stay installed** — `honcho`, which upstream moved out of core and whose own
+  installer cannot resolve on Android, is cloned in directly.
+- **No stray Python on `PATH`** — a half-built PM store that would put a bundled Python 3.14 ahead
+  of yours is removed.
 
 ---
 
@@ -281,7 +289,7 @@ General-purpose Python AI agent with Anthropic Claude integration.
 | | |
 |:---|:---|
 | **Install method** | `pip3 install nanobot-ai` |
-| **Architecture** | ❌ Not supported on `armv8l`/`armv7l` (maturin/jiter incompatibility) |
+| **Architecture** | ❌ Not supported on `armv8l`/`armv7l` — [why](#-compatibility) |
 | **Memory** | ~512MB RAM minimum |
 | **Build deps** | python, pip, setuptools, wheel |
 
@@ -309,7 +317,7 @@ All patches are applied by `apply_patches()` on every **[I] Install**, **[R] Rep
 | **Process identity accepts `android` platform** | 2026.9.x guards `/proc/<pid>/stat` parsing with `platform === "linux"` — on Termux it is `"android"`, breaking the cron durable fence (`cron: timer tick failed` every 2s) and file-lock staleness detection. Covers the 9.2 and 9.3 chunk layouts (`.js` and `.mjs`) |
 | **Telegram `dmPolicy` pinned to `allowlist`** | 2026.9.x defaults to `pairing`, which silently revokes slash-command authorization |
 | **Path redirection** | `/bin/npm`, `/bin/node`, `/tmp/openclaw` → Termux `$PREFIX`-based paths |
-| **Plugin pruning** | Disables 118 stock plugins to reduce memory footprint — only `telegram`, `ollama`, `memory-core` stay enabled; re-enable with `openclaw plugins enable <id>` (see [checklist](#post-install-checklist-user-work)) |
+| **Plugin pruning** | Switches off plugins that have no explicit state of their own, keeping `telegram`, `ollama` and `memory-core` on; a plugin you enabled yourself keeps that choice. Re-enable others with `openclaw plugins enable <id>` (see [checklist](#post-install-checklist-user-work)) |
 | **Workspace bootstrap hardlink → copy** | Onboarding dies with `EACCES: permission denied, link ...AGENTS.md` on Android; the bootstrap publication falls back to copy+unlink |
 
 ### Automatic Legacy-State Migration
@@ -330,20 +338,11 @@ OpenClaw 2026.9.x blocks gateway startup until legacy state is migrated. Upstrea
 
 `openclaw doctor --fix` fails on Android **by design**: its first step takes *maintenance ownership* of the gateway — stopping and restarting it through a system service manager (systemd/launchd). Android has neither; the gateway runs under PM2 as an externally managed process, so ownership can never be verified, even when the gateway is already stopped. The result is `Doctor could not enter maintenance ... Gateway service ownership or shutdown could not be verified`, and a hang if the gateway is still running.
 
-That does not leave a functionality gap. Every state-changing repair the doctor performs has an equivalent that is either **automatic** on this toolkit or available through a **doctor subcommand that bypasses the broken maintenance step** (the CLI handles `--session-sqlite` and `--state-sqlite` before it):
-
-| Doctor repair | Android equivalent |
-|:---|:---|
-| Workspace setup state migration | Automatic — toolkit [R] Repair / [U] Update, Stage 1 |
-| Session store migration | Automatic — toolkit Stage 2 (`doctor --session-sqlite import`) |
-| Exec-approvals migration | Automatic — toolkit Stage 3 |
-| Database schema migrations | Automatic — the gateway applies them at startup |
-| Config normalization | Automatic — gateway at load; installer config block |
-| Session SQLite repair / compact | `openclaw doctor --session-sqlite dry-run\|import\|compact` — works on Android |
-| State SQLite compact | `openclaw doctor --state-sqlite` — works on Android |
-| Advisory health notes | Cosmetic — no action required |
-
-If a future OpenClaw release adds a repair the toolkit does not cover yet, prefer its **dedicated subcommand** (e.g. `openclaw doctor --session-sqlite dry-run` to preview) over the full `--fix` while the gateway is running.
+That does not leave a gap: every state-changing repair the doctor performs is either **automatic**
+here (the three migrations above, plus schema migrations at gateway startup and config
+normalisation at load) or has a **dedicated subcommand that runs before the maintenance step** —
+`openclaw doctor --session-sqlite dry-run|import|compact` and `openclaw doctor --state-sqlite` both
+work on Android. Prefer the subcommand over the full `--fix`.
 
 **Power-user exception — running the full doctor flow on Android:** with the gateway **stopped** and the external-supervisor env vars set, `doctor --fix` completes successfully (verified on 2026.9.1 — it even performed a real HEARTBEAT.md → cron-scratch migration):
 
@@ -359,7 +358,7 @@ Doctor will not stop or restart the gateway on Android — you own those steps. 
 
 After `openclaw onboard`, complete these steps — the toolkit cannot know your identity:
 
-1. **Configure the model provider and bot token**: `openclaw onboard` (QuickStart with an external provider).
+1. **Configure the model provider and bot token** — `openclaw onboard` (QuickStart + an external provider), as in [Quick Start step 4](#4-onboard-openclaw-if-installed).
 2. **Authorize your Telegram account for commands**: slash commands (`/status`, `/help`, `/commands`, `/goal`) require your **numeric Telegram sender ID** in `commands.ownerAllowFrom` (get it from [@userinfobot](https://t.me/userinfobot)), and `dmPolicy` must be `allowlist`. One snippet covers both:
 
    ```bash
@@ -412,55 +411,39 @@ n8n start             # n8n itself listens on 127.0.0.1:5678 only
 ~/n8n_server/scripts/n8n-monitor.sh   # Watchdog restart
 ```
 
-Open **`https://<phone-ip>:8443`** from any device on the same Wi-Fi. n8n is
-loopback-only; nginx is the LAN TLS terminator (PM2: `n8n` + `n8n-proxy`).
-
-### Opening the n8n editor
-
-The installer detects the Wi-Fi IP, generates a local CA + server certificate,
-writes `n8n.env` and `nginx.conf`, and starts both PM2 services. There is no
-mode to choose and no env file to edit.
+Open **`https://<phone-ip>:8443`** from any device on the same Wi-Fi. That is the only door into
+n8n, which itself listens on `127.0.0.1:5678` (PM2: `n8n` + `n8n-proxy`).
 
 #### What happens automatically
 
-1. Finds the phone’s Wi-Fi address.
-2. Creates a local certificate for that address.
+1. Finds the phone's Wi-Fi address.
+2. Creates a local CA and a certificate for that address.
 3. Starts n8n privately on `127.0.0.1:5678` and nginx on `0.0.0.0:8443`.
-4. If no owner account exists, prints a one-time setup password and protects
-   the setup page with it.
-5. Removes the setup password automatically after the owner account is created.
+4. If no owner account exists, prints a one-time setup password and protects the setup page with it.
+5. Removes that password once the owner account exists — so nobody else on the Wi-Fi can claim it.
 
 #### What you do
 
-1. Open `https://<phone-ip>:8443` from any device on the same Wi-Fi.
-2. Accept the self-signed certificate once.
-3. Enter the setup password (first run only) and create the owner account.
-4. Log in with that owner account from then on.
+1. Open `https://<phone-ip>:8443` and accept the self-signed certificate once. That warning is
+   expected for a private LAN IP; install `~/n8n_server/certs/ca.crt` on the client to silence it.
+   The connection is encrypted either way.
+2. Enter the setup password (first run only), create the owner account, and log in with it after.
 
 | From | How | Notes |
 |:---|:---|:---|
 | **Same Wi-Fi** | `https://<phone-ip>:8443` | Default. Works from the phone, laptop, or tablet. |
-| **First run** | The installer prints a one-time **setup password** | Open the URL from any device, accept the certificate, enter the password, create the owner. The password gate is removed automatically once the owner exists. |
-| **Public internet** | **UTILITIES → GCP Bridge** | The tunnel still targets loopback `5678`; put TLS and authentication on the VM side. See [the walkthrough](#gcp-bridge-walkthrough-optional). |
+| **Public internet** | **UTILITIES → GCP Bridge** | The tunnel still targets loopback `5678`; put TLS and authentication on the VM side — see [the walkthrough](#gcp-bridge-walkthrough-optional). |
 
-The browser shows a **self-signed certificate warning once**. That is expected
-for a private LAN IP. Accept it, or install `~/n8n_server/certs/ca.crt` on the
-client to remove the warning. The connection is still encrypted either way.
+`N8N_SECURE_COOKIE=true`, `N8N_PROTOCOL=https`, `N8N_HOST` and both public URL variables are
+generated for you. Do not set `N8N_SECURE_COOKIE=false` — that was the plain-HTTP workaround.
 
-`N8N_SECURE_COOKIE=true`, `N8N_PROTOCOL=https`, `N8N_HOST`, and both public URL
-variables are generated automatically. Do not set `N8N_SECURE_COOKIE=false` on
-the LAN — that is the plain-HTTP workaround the old installer needed.
+**Editing `n8n.env` takes effect only on a fresh start.** PM2 captures the environment when it
+creates the process, so use **SERVICES → PM2 → n8n** (it deletes and re-creates both services), or
+`pm2 delete n8n n8n-proxy` and start from the menu. Confirm with
+`pm2 env <id> | grep -E 'N8N_|NODE_OPTIONS'`.
 
-**Editing `n8n.env` takes effect only on a fresh start.** PM2 captures the
-environment when it creates the process, so use **SERVICES → PM2 → n8n** (it
-deletes and re-creates both services), or `pm2 delete n8n n8n-proxy` followed by
-the menu start. Confirm with `pm2 env <id> | grep -E 'N8N_|NODE_OPTIONS'`.
-
-> ⚠️ n8n is not directly reachable from the LAN: only nginx on 8443 is. During
-> first-run setup, nginx requires the printed one-time password, so another
-> device on the Wi-Fi cannot claim the owner account.
->
-> ⚠️ **Warning:** The installer forcibly kills running OpenClaw, n8n, and PM2 processes during setup to free memory. If you have active workflows or conversations, save your work before installing or updating n8n.
+> ⚠️ **Warning:** The installer kills running OpenClaw, n8n and PM2 processes during setup to free
+> memory. If you have active workflows or conversations, save your work first.
 >
 > 📄 **License note:** n8n is under the *Sustainable Use License*. See `ATTRIBUTIONS.md` for redistribution terms.
 
@@ -479,14 +462,9 @@ Open-source orchestration server for managing teams of AI agents.
 | **Database** | External PostgreSQL (`pkg install postgresql`) |
 | **Build** | Prebuilt `dist/` tarball (primary) or local tsc build (fallback, ~65 min) |
 
-The standalone installer handles:
-
-1. Cloning, patching (removes `embedded-postgres`, drops `ui` workspace).
-2. pnpm install with LMK-kill detection and retry.
-3. Symlink repair for `tsc`, `tsx`, `esbuild`.
-4. Download of prebuilt `dist/` and `ui-dist` tarballs from GitHub releases.
-5. PostgreSQL bootstrap with stale-process cleanup.
-6. Secret generation and PM2 ecosystem file creation.
+The installer clones and patches the repo, installs with LMK-kill detection and retries, repairs
+the `.bin` symlinks `pnpm` loses, downloads the prebuilt `dist/` and `ui-dist` tarballs, bootstraps
+PostgreSQL, generates secrets and writes the PM2 ecosystem file. Nothing is built on-device.
 
 ```bash
 cd ~/paperclip
@@ -518,8 +496,6 @@ gemini --help         # View available commands
 gemini                # Start interactive session
 ```
 
-> 💡 **Smart Repair/Update**: Re-running the toolkit for Gemini CLI offers [R] Repair (re-apply patches) or [U] Update (latest version).
-
 ---
 
 ### Pi Coding Agent (Recommended)
@@ -550,7 +526,7 @@ Run large language models locally. Installed via Termux's native package manager
 | | |
 |:---|:---|
 | **Install method** | `pkg install ollama` (Termux native) |
-| **Architecture** | ✅ All architectures supported |
+| **Architecture** | ❌ 64-bit only — Termux has no `armv8l` package ([why](#-compatibility)) |
 | **Memory** | ~1GB+ RAM recommended for 7B models |
 
 ```bash
@@ -559,7 +535,7 @@ ollama pull llama3    # Download a model
 ollama run llama3     # Run a model
 ```
 
-Use **SERVICES → PM2** to keep Ollama running in the background. Downloaded models are stored in `~/.ollama` and preserved during uninstall.
+Use **SERVICES → PM2** to keep Ollama running in the background. Models live in `~/.ollama` ([uninstall keeps them](#-uninstallation--reset)).
 
 ---
 
@@ -635,7 +611,7 @@ installer — the detail lives in the section it links to, so this is the map, n
 | **Nanobot** | `nanobot` |
 | **Pi** | `pi` |
 | **Paperclip** | `pm2 start ~/paperclip/ecosystem.config.cjs` |
-| **n8n** | `n8n start` |
+| **n8n** | **SERVICES → PM2 → n8n** · `https://<phone-ip>:8443` |
 | **Gemini CLI** | `gemini` |
 | **PM2** | `pm2 status` · `pm2 logs` · `pm2 restart all` · `pm2 stop all` |
 | **Native Services** | `sv up n8n` · `sv down n8n` · `sv status openclaw` |
@@ -647,17 +623,17 @@ installer — the detail lives in the section it links to, so this is the map, n
 
 ### 🛡 Safe Updates & Smart Repair
 
-**⚠️ WARNING:** Never use the built-in `openclaw update` command. It will overwrite the Android patches and break the application.
-
-To update or repair safely, re-run `install.sh`, choose the tool's **Install/Repair** option, then pick the appropriate mode:
+Re-run `install.sh`, choose the tool, then pick the mode. (`openclaw update` is never the answer —
+it overwrites the patches; see [Hard Warnings](#hard-warnings).)
 
 | Mode | What it does | Time | Use when... |
 |:---|:---|:---|:---|
 | **[R] Repair** | Re-applies Android patches, fixes symlinks, restores configs | ~2 seconds | The app broke after a Termux update or system change |
 | **[U] Update** | Downloads the latest upstream version + re-applies patches | 1–10 minutes | You want new features or bug fixes |
 
-> 💡 **Hermes Wheel Cache:** Compiled wheels are cached locally after the first install. Reinstalls on the same device use prebuilt wheels and skip Rust/C compilation. See the Hermes section above for details.
-> 💡 **Version Pinning:** The toolkit installs the latest available version of each tool by default for maximum compatibility and security. Where offered (OpenClaw), **[V] Install Specific Version** pins an exact release instead.
+> 💡 **Version pinning:** the toolkit installs the latest release by default; where offered
+> (OpenClaw), **[V] Install Specific Version** pins an exact one. On a device where a tool already
+> works, pinning is usually the safer choice — see the [app's warning](#-android-app-apk).
 
 ### 🔋 Battery Optimization
 
@@ -684,11 +660,19 @@ termux-wake-lock
 - **Homebrew Recommendations**: **Ignore them.** Homebrew is not supported on Android. Use `pkg install <package>` for any missing dependencies.
 - **Node.js Errors**: Run the toolkit's **Install/Repair** option to reset environment locks and paths.
 - **Ollama Not Found After Install**: Restart Termux or run `source ~/.bashrc` to refresh your PATH.
-- **Hermes/Nanobot Fail on armv8l**: Expected — these tools require Rust compilation via maturin, which does not support the `armv8l` architecture. Use an `aarch64` device instead.
-- **Paperclip LMK Kill During Install**: Expected on 3–4GB RAM devices. The installer detects the kill, verifies packages are present, and continues. If it fails entirely, ensure you have at least 2GB free RAM before starting.
-- **OpenClaw Stuck in Startup Retry Loop** (log shows `Legacy workspace setup state requires migration`, `Legacy session store requires migration`, or `Legacy exec approvals exist`): OpenClaw 2026.9.x blocks startup until legacy state is migrated, and `openclaw doctor --fix` cannot run on Android. **Re-run the toolkit and choose OpenClaw → [R] Repair** — all three migrations run automatically (gateway paused, legacy files archived under `~/.openclaw/backup-legacy-state-*`). Do not hand-migrate or delete the workspace. See [OpenClaw 2026.9.x on Android](#-openclaw-20269x-on-android).
-- **OpenClaw Cron Logs `timer tick failed` / `cannot acquire a durable fence`**: Fixed automatically by the toolkit's process-identity patch (Android reports `process.platform = "android"`, not `"linux"`). Re-run **[R] Repair** if you see it after a manual upgrade.
-- **OpenClaw Slash Commands Reply "No reply was generated"** (and `/goal` says "You are not authorized"): slash commands are authorization-gated; regular messages are not, so the bot otherwise works. On 2026.9.x `channels.telegram.dmPolicy` defaults to `pairing`, and `commands.ownerAllowFrom` must contain your **numeric** Telegram sender ID (channel-prefixed entries for other channels, e.g. `zulip:user@host`, do not authorize Telegram commands). **Fix:** run the [Post-Install Checklist](#post-install-checklist-user-work) — its snippet pins `dmPolicy = "allowlist"` and sets `commands.ownerAllowFrom` in one step; the installer applies both automatically on fresh installs and repairs. Diagnostic hints live in `~/.pm2/logs/openclaw-error.log` (look for `Invalid allowFrom entry` / `skipped:reply_operation_aborted`).
+- **Hermes, Nanobot or Ollama won't install on a 32-bit phone**: expected, not a bug — see
+  [Compatibility](#-compatibility).
+- **Paperclip killed during install**: expected on 3–4 GB devices; the installer detects it and
+  continues. Free RAM first if it fails outright.
+- **OpenClaw stuck in a startup retry loop**: 2026.9.x blocks startup on unmigrated legacy state,
+  and `doctor --fix` cannot run on Android. **OpenClaw → [R] Repair** migrates all three stages
+  automatically ([detail](#automatic-legacy-state-migration)).
+- **OpenClaw logs `timer tick failed` / `cannot acquire a durable fence`**: the process-identity
+  patch is missing — **[R] Repair** ([why](#android-patch-suite)).
+- **OpenClaw slash commands answer "No reply was generated"** while normal messages work: slash
+  commands are authorization-gated. Run the one snippet in the
+  [post-install checklist](#post-install-checklist-user-work) — `/goal` saying "You are not
+  authorized" is the same cause.
 
 ---
 
@@ -712,22 +696,18 @@ Run the toolkit and select **UNINSTALL** to access the modular uninstallation me
 
 This project implements a "Zero-Waste" and "Self-Healing" quality gate to maintain high standards for all contributions.
 
-### Tools Used
-
-- **ESLint v10**: Modern JavaScript and JSON linting via Flat Config.
-- **Stylelint**: Standardized CSS quality checks.
-- **Markdownlint**: Documentation consistency enforcement.
-- **ShellCheck**: Bash script static analysis.
-- **Husky & lint-staged**: Automated pre-commit hooks to auto-fix code.
-- **Self-Healing**: Custom Python scripts to safely refactor unused code.
-
 ### Usage
 
-Run the full quality audit locally:
+The gate is lint + both test suites, all pinned in `package.json`. Run it locally:
 
 ```bash
-pnpm run lint:all
+pnpm run lint:all                            # ESLint, Stylelint, Markdownlint, shellcheck, ktlint,
+                                             # action-spec validation
+bash tests/run.sh                            # engine: contract, health, usage, TUI, uninstall
+(cd apk && ./gradlew :app:testDebugUnitTest)  # app: refresh policy, supervisor, parsing
 ```
+
+CI runs exactly these on every pull request, plus builds the APK.
 
 ---
 
