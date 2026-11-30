@@ -1,0 +1,4 @@
+First release. Manage OpenClaw, Pi, Gemini CLI, n8n, Ollama, Hermes, Nanobot and
+Paperclip from a card list: install, update, repair, remove, see what is running,
+watch install progress step by step, and read the evidence when a step fails.
+Needs Termux from F-Droid.

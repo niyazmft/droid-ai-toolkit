@@ -1,0 +1,3 @@
+Fixes for F-Droid distribution: the release build is now unsigned (store builds sign it)
+instead of carrying the debug key. No behaviour changes; 0.1.0 could not be published
+because of the signing config.

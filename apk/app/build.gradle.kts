@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Release signing is opt-in and off-tree. With no keystore.properties the release build is
+// UNSIGNED, which is what F-Droid's buildserver expects: it runs `assembleRelease` itself and
+// signs the result with its own key. A local developer who wants a signed artifact writes
+// keystore.properties (gitignored) and gets app-release.apk instead of app-release-unsigned.apk.
+val releaseKeystore: Properties? =
+    rootProject
+        .file("keystore.properties")
+        .takeIf { it.exists() }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "dev.droidai.launcher"
@@ -11,11 +23,22 @@ android {
         applicationId = "dev.droidai.launcher"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     buildFeatures { compose = true }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystore.getProperty("storeFile"))
+                storePassword = releaseKeystore.getProperty("storePassword")
+                keyAlias = releaseKeystore.getProperty("keyAlias")
+                keyPassword = releaseKeystore.getProperty("keyPassword")
+            }
+        }
+    }
 
     buildTypes {
         release {
@@ -27,9 +50,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Signed with the debug key so the release build can be installed and smoke
-            // tested on the device. Replace before any real distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // null when there is no keystore.properties: the APK is left unsigned for
+            // whoever distributes it to sign (F-Droid does). Do not point this back at the
+            // debug key — a debug-signed release is not a release.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }

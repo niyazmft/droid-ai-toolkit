@@ -1,0 +1,38 @@
+Droid AI is a dashboard for AI tools that run inside Termux, a small Linux
+environment for Android. Termux is the engine; this app is the control panel.
+
+You do not need to know any commands. Tap a tool, tap Install, and the app drives
+the toolkit's own installer inside Termux, showing the step it is on instead of a
+spinner. The same installer, the same catalogue and the same versions as the
+terminal toolkit.
+
+What it does
+- Install, update, repair and remove each tool in the catalogue from a card
+- Show what is running, with memory use and restart count per service
+- Report live progress ("Step 3 of 7 - Install OpenClaw") while a tool installs
+- Keep services alive across a reboot, and restart them from one button
+- Show the evidence behind a failure: the failing step's own last lines, plus the
+  full output on one screen
+- Report device facts: model, Android version, CPU architecture, RAM and swap,
+  with a memory chart over the last 24 hours
+
+Tools it can manage
+OpenClaw, Pi, Gemini CLI, n8n, Ollama, Hermes, Nanobot and Paperclip. A tool is
+only offered on hardware that can run it, and the app says why when it cannot.
+
+Requirements
+- Android 9 or newer
+- Termux, installed from F-Droid (the Play Store build is obsolete and cannot work)
+- One setting in Termux: allow-external-apps=true. Android does not let one app
+  change another app's settings, so the app shows you the exact line to paste.
+  You do this once.
+
+What it does not do
+- It does not root your phone.
+- It does not run Linux commands itself. Everything runs in Termux, as Termux.
+- It does not replace Termux.
+- It has no internet permission and sends no data anywhere. Downloads happen in
+  Termux, and only after you tap Install on a specific tool.
+
+Free and open source, MIT licensed. Source, documentation and the terminal
+version of the same toolkit: https://github.com/niyazmft/droid-ai-toolkit
