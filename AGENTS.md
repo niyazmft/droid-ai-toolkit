@@ -638,13 +638,21 @@ asset). Facts that matter when touching it:
 
 ### F-Droid (submission in review)
 
-- Merge request: <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> (opened 2026-11-30).
-  Recipe draft is versioned in-repo at `fdroid/dev.droidai.launcher.yml`; `docs/FDROID.md` holds
-  the eligibility audit and the reasoning behind every field.
+- Merge request: <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> (opened 2026-11-30,
+  closed for not using their template, then reopened with it filled in). Recipe draft is
+  versioned in-repo at `fdroid/dev.droidai.launcher.yml`; `docs/FDROID.md` holds the eligibility
+  audit and the reasoning behind every field.
+- **The MR description is not free-form.** fdroiddata closes MRs that do not use
+  `.gitlab/merge_request_templates/Default.md`; fill that template in and tick its boxes.
+  The rules it encodes that the first draft broke: `commit` must be the **full 40-char hash**
+  (not a tag), the metadata must not carry `Name`/`Summary`/description/images (those live in
+  `apk/fastlane/...`), and auto-update should be on unless explained.
 - Recipe facts that break the build if changed casually: `subdir: apk` (the Gradle project is not
   the repo root), `output: app/build/outputs/apk/release/app-release-unsigned.apk` (follows from
-  the signing rule above), `UpdateCheckMode: None` (repo tags are `v1.x` *toolkit* tags), and
-  `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
+  the signing rule above), `AutoUpdateMode: Version` with
+  `UpdateCheckMode: Tags ^apk-v([0-9.]+)$` (repo tags are `v1.x` *toolkit* tags, hence the
+  prefix), and `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
+  `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
 - **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
   every build submitted to F-Droid, and the changelog filename *is* the versionCode
   (`apk/fastlane/metadata/android/en-US/changelogs/2.txt`).
