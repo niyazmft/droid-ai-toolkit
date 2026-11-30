@@ -238,8 +238,8 @@ regenerated.
     fdroid build -v -l dev.droidai.launcher     # needs ANDROID_HOME + JDK 17
     ```
 
-2. [ ] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
-       titled `New app: Droid AI (dev.droidai.launcher)`.
+2. [x] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
+       titled `New app: Droid AI (dev.droidai.launcher)` — see the submission record below.
 3. [ ] Answer the review: attach screenshots, point at `MaintainerNotes`, and state the
        Termux/manual-setting constraint up front.
 
@@ -247,7 +247,36 @@ Expect days-to-weeks for review, then the APK appears in the main repo signed wi
 F-Droid's key. Nothing else about the engine changes — `install.sh --api` is untouched
 by any of this.
 
-## 4. Faster alternatives while the MR is in review
+## 4. Submission record
+
+Submitted **2026-11-30**.
+
+| | |
+| --- | --- |
+| Merge request | <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> |
+| Target | `fdroid/fdroiddata` `master` |
+| Source | `niyazmft/fdroiddata`, branch `add-dev.droidai.launcher`, commit `8e7e3af22` |
+| App commit | tag `apk-v0.1.1` on `be2324a`, versionCode 2 |
+| Title | New app: Droid AI (dev.droidai.launcher) |
+| Files | `metadata/dev.droidai.launcher.yml` only |
+
+Validation before opening it, in a real `--depth 1` checkout of `fdroiddata` (9,986 metadata
+files, so `config/categories.yml`, `config/antifeatures.yml` and the category icons are all
+present) with `fdroidserver` 2.4.6:
+
+- `fdroid lint dev.droidai.launcher` → **exit 0, no findings**.
+- `fdroid rewritemeta` → changes only layout (moves `AntiFeatures` above `Categories`, strips
+  comments); no field is renamed or rejected. The commented version was kept for the MR.
+
+A bare directory is not enough to lint: the category and anti-feature lists come from the
+`fdroiddata` checkout, so running `fdroid lint` without one reports `Development`, `System` and
+`NonFreeAdd` as invalid. That is a false alarm — do not "fix" the recipe for it.
+
+Still open after submission: the review conversation, and the README flip that happens only once
+the package appears in the repo (README currently says to sideload the release APK, which stays
+true until then).
+
+## 5. Faster alternatives while the MR is in review
 
 - **Self-hosted F-Droid repo** (`fdroidserver` + a GitHub Pages `fdroid/repo`): you
   control signing and timing, and the F-Droid client can subscribe to it. ~1 hour of
