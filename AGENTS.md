@@ -617,19 +617,51 @@ removed automatically once `/rest/settings` reports
 `N8N_NODES_INCLUDE=[executeCommand,manualTrigger]` lines are removed. PM2 env
 handling still requires delete+start, not `pm2 restart`.
 
-## Android app release — v0.1.0 beta (GitHub Releases)
+## Android app release — v0.1.1 (GitHub Releases, F-Droid in review)
 
-The app ships as the release asset **`droid-ai-0.1.0.apk`**. Facts that matter when touching it:
+The app ships as the release asset **`droid-ai-0.1.0.apk`** (debug-signed; still the newest GitHub
+asset). Facts that matter when touching it:
 
 - `applicationId` `dev.droidai.launcher`, `minSdk 28` (Android 9), `targetSdk 34`, `versionName`
-  `0.1.0`, `versionCode 1`.
-- **The release build is signed with the debug key** (`signingConfig = signingConfigs["debug"]` in
-  `apk/app/build.gradle.kts`). A build signed with any other key cannot install over it — a user
-  updating between keys must uninstall first. Do not describe the app as Play/F-Droid
-  installable, and do not claim silent updates.
+  `0.1.1`, `versionCode 2`.
+- **Release builds are UNSIGNED unless `apk/keystore.properties` exists.** Since 0.1.1 the release
+  variant is signed only when that gitignored file supplies `storeFile` / `storePassword` /
+  `keyAlias` / `keyPassword`; otherwise `signingConfig = null` and `assembleRelease` emits
+  `app-release-unsigned.apk`. That is exactly what F-Droid's buildserver builds and signs with its
+  own key. Do not point release back at the debug key — a debug-signed release is not a release.
+  For a sideloadable artifact either supply a keystore or use `assembleDebug` (debug key).
+- A build signed with a different key cannot install over an earlier one: switching between the
+  GitHub APK and the F-Droid APK requires an uninstall first. Do not claim silent updates.
 - The app is a **client**: it runs `install.sh --api …` inside Termux. It has no root, never
   installs Linux packages itself beyond provisioning `jq`/`git`/`curl`/`tar` and the toolkit
   checkout, and cannot flip `allow-external-apps` (the one manual step a user must do).
+
+### F-Droid (submission in review)
+
+- Merge request: <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> (opened 2026-11-30,
+  closed for not using their template, then reopened with it filled in). Recipe draft is
+  versioned in-repo at `fdroid/dev.droidai.launcher.yml`; `docs/FDROID.md` holds the eligibility
+  audit and the reasoning behind every field.
+- **The MR description is not free-form.** fdroiddata closes MRs that do not use
+  `.gitlab/merge_request_templates/Default.md`; fill that template in and tick its boxes.
+  The rules it encodes that the first draft broke: `commit` must be the **full 40-char hash**
+  (not a tag), the metadata must not carry `Name`/`Summary`/description/images (those live in
+  `apk/fastlane/...`), and auto-update should be on unless explained.
+- Recipe facts that break the build if changed casually: `subdir: apk` (the Gradle project is not
+  the repo root), `output: app/build/outputs/apk/release/app-release-unsigned.apk` (follows from
+  the signing rule above), `AutoUpdateMode: Version` with
+  `UpdateCheckMode: Tags ^apk-v([0-9.]+)$` (repo tags are `v1.x` *toolkit* tags, hence the
+  prefix), and `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
+  `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
+- **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
+  every build submitted to F-Droid, and the changelog filename *is* the versionCode
+  (`apk/fastlane/metadata/android/en-US/changelogs/2.txt`).
+- Listing copy, screenshots and changelogs live in `apk/fastlane/metadata/android/en-US/`; F-Droid
+  reads that path because of `subdir: apk`.
+- CI builds `assembleRelease` and asserts the APK is unsigned, so a signing regression fails a PR
+  instead of the buildserver.
+- **Do not market the app as F-Droid-installable until the MR is merged** and the package appears
+  in the repo. README says "sideload the release APK" for that reason.
 
 ### UI map (v0.1.0) — the shape the owner settled on
 

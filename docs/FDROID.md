@@ -142,8 +142,11 @@ and the recipe pinned to the tag `apk-v0.1.1`.
 1. Tag app releases separately: `apk-v0.1.1`, `apk-v0.2.0`, …
 2. Bump `versionCode` for **every** submitted build (it must increase even when only
    `versionName` changes).
-3. Keep `UpdateCheckMode: None` + `AutoUpdateMode: None` for the beta; switch to
-   `UpdateCheckMode: Tags` with the regex `^apk-v([0-9.]+)$` once a couple of tags exist.
+3. Auto-update is on from the first submission: `AutoUpdateMode: Version` with
+   `UpdateCheckMode: Tags ^apk-v([0-9.]+)$`. fdroiddata's template expects this ("Releases are
+   tagged and auto update is enabled unless there is a special reason"), and the regex keeps the
+   `v1.x` toolkit tags out of it. The default `VercodeOperation` (`%c + 1`) matches the rule that
+   `versionCode` is bumped by one per app release.
 
 ### P0-4. Listing metadata — done except the feature graphic
 
@@ -238,8 +241,8 @@ regenerated.
     fdroid build -v -l dev.droidai.launcher     # needs ANDROID_HOME + JDK 17
     ```
 
-2. [ ] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
-       titled `New app: Droid AI (dev.droidai.launcher)`.
+2. [x] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
+       titled `New app: Droid AI (dev.droidai.launcher)` — see the submission record below.
 3. [ ] Answer the review: attach screenshots, point at `MaintainerNotes`, and state the
        Termux/manual-setting constraint up front.
 
@@ -247,7 +250,58 @@ Expect days-to-weeks for review, then the APK appears in the main repo signed wi
 F-Droid's key. Nothing else about the engine changes — `install.sh --api` is untouched
 by any of this.
 
-## 4. Faster alternatives while the MR is in review
+## 4. Submission record
+
+Submitted **2026-11-30**, opened 17:47 UTC, closed at 18:37 UTC by `@linsui` — *"Merge Request
+template is not followed"* — and reopened the same day once the template was filled in.
+
+| | |
+| --- | --- |
+| Merge request | <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> |
+| Target | `fdroid/fdroiddata` `master` |
+| Source | `niyazmft/fdroiddata`, branch `add-dev.droidai.launcher` |
+| App commit | `be2324aa70ff6ef89051dc3bb430a27ca9740f14` (tag `apk-v0.1.1`), versionCode 2 |
+| Title | `New app: Droid AI` |
+| Files | `metadata/dev.droidai.launcher.yml` only |
+
+### The first submission was rejected in 50 minutes, for the description
+
+The metadata was fine; the **MR template** was not used. `.gitlab/merge_request_templates/
+Default.md` is mandatory, and it encodes three rules the first draft broke:
+
+- `commit:` must be the **full 40-character hash** — a tag is explicitly disallowed.
+- The metadata must not carry `Name`/`Summary`/description/images; those belong in the upstream
+  repo's `fastlane/` folder. `Name` and `Summary` were removed; `AutoName` was not used either,
+  so the fastlane `title.txt` / `short_description.txt` are the only source.
+- Auto-update is expected to be enabled. `UpdateCheckMode: None` became
+  `AutoUpdateMode: Version` + `UpdateCheckMode: Tags ^apk-v([0-9.]+)$`.
+
+The description is now the template verbatim, with the checklists ticked, the two exceptions
+spelled out (reproducible builds not possible on an unsigned release; the fork pipeline produces
+no jobs), and the four screenshots embedded.
+
+Validation, in a real `--depth 1` checkout of `fdroiddata` (9,986 metadata files, so
+`config/categories.yml`, `config/antifeatures.yml` and the category icons are all present) with
+`fdroidserver` 2.4.6:
+
+- `fdroid lint dev.droidai.launcher` → **exit 0, no findings**.
+- `fdroid rewritemeta` → **byte-identical**, i.e. the committed file is already in canonical
+  form (which is why it has no comments: `rewritemeta` strips them).
+
+Two traps that cost time:
+
+- A bare directory is not enough to lint: the category and anti-feature lists come from the
+  checkout, so `fdroid lint` outside one reports `Development`, `System` and `NonFreeAdd` as
+  invalid. False alarm — do not "fix" the recipe for it.
+- Our fork's MR pipeline reports **failed with zero jobs** (no stages, empty test report):
+  `app_verification_rules` creates no jobs in a fork's pipeline. Nothing ran, nothing was
+  tested. The checks that count run on F-Droid's side; the MR description asks them to trigger
+  CI.
+
+Still open: their review, and the README flip that happens only once the package appears in the
+repo (README currently says to sideload the release APK, which stays true until then).
+
+## 5. Faster alternatives while the MR is in review
 
 - **Self-hosted F-Droid repo** (`fdroidserver` + a GitHub Pages `fdroid/repo`): you
   control signing and timing, and the F-Droid client can subscribe to it. ~1 hour of

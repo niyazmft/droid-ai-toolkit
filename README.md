@@ -67,10 +67,12 @@ Manage the toolkit from a normal app instead of the terminal menu. The app is a 
 drives the same `install.sh` your terminal runs, over a headless `--api` mode, and Termux remains
 the thing that actually installs and supervises anything. Nothing here roots your phone.
 
-> 🚧 **Beta, sideloaded only.** The APK is built and signed with the debug key, so Android will
-> ask you to allow installs from your browser/file manager, and a later build signed with a
-> different key cannot be installed over it (uninstall first). It is also only useful together
-> with Termux — the app will not, and cannot, replace it.
+> 🚧 **Beta — submitted to F-Droid, in review**
+> ([merge request](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911)). Until it is
+> accepted, install the APK from Releases and allow installs from your browser or file manager.
+> Builds signed with different keys cannot install over each other, so moving between the GitHub
+> APK and the F-Droid one means uninstalling first. It is also only useful together with Termux —
+> the app will not, and cannot, replace it.
 
 ### What it gives you
 
@@ -113,6 +115,11 @@ Optional, and only if you want the feature it enables:
 3. Launch **Droid AI** and tap **Set up** — it provisions the toolkit into Termux and reports what
    it is missing if something is.
 4. If the app says it cannot reach Termux, set `allow-external-apps` (above) and tap **Check again**.
+
+**Building it yourself.** From 0.1.1 on, release builds are unsigned by design — F-Droid signs
+them with its own key. For a sideloadable build, either put your own `apk/keystore.properties` in
+place and run `./gradlew :app:assembleRelease`, or use `./gradlew :app:assembleDebug`, which is
+signed with the debug key.
 
 > ⚠️ **Do not use the app's Update button to cross an OpenClaw version your device cannot run.**
 > Some builds are pinned per device because newer ones cannot migrate their own state on Android
