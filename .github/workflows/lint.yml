@@ -94,6 +94,16 @@ jobs:
         working-directory: apk
         run: ./gradlew :app:assembleDebug --no-daemon --console=plain
 
+      # The variant F-Droid actually builds. Debug builds skip R8, so a rule that only the
+      # shrunk build trips (missing keep, resource strip) would otherwise be discovered on
+      # the buildserver instead of here. Unsigned by design: fdroidserver signs it.
+      - name: Build release APK (unsigned)
+        working-directory: apk
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Confirm the release APK is unsigned
+        run: test -f apk/app/build/outputs/apk/release/app-release-unsigned.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

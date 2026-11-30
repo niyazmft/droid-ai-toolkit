@@ -1,0 +1,81 @@
+# F-Droid build recipe for Droid AI (dev.droidai.launcher).
+#
+# This file is the draft that goes into a merge request against
+# https://gitlab.com/fdroid/fdroiddata (as metadata/dev.droidai.launcher.yml).
+# It is kept here so the recipe is versioned with the app it builds: the commit
+# below and the versionCode in apk/app/build.gradle.kts must always agree.
+#
+# Validate before submitting:
+#   fdroid readmeta && fdroid rewritemeta dev.droidai.launcher && fdroid lint dev.droidai.launcher
+
+Categories:
+  - Development
+  - System
+
+License: MIT
+AuthorName: Niyaz
+SourceCode: https://github.com/niyazmft/droid-ai-toolkit
+IssueTracker: https://github.com/niyazmft/droid-ai-toolkit/issues
+Changelog: https://github.com/niyazmft/droid-ai-toolkit/releases
+
+Name: Droid AI
+Summary: Install and supervise AI tools in Termux
+
+# Declared up front, not discovered by a reviewer: the catalogue can install n8n,
+# which is under the Sustainable Use License (not OSI-approved). No GPL-incompatible
+# code is linked into the APK; the tools run in Termux, not in this app.
+AntiFeatures:
+  - NonFreeAdd
+
+RepoType: git
+Repo: https://github.com/niyazmft/droid-ai-toolkit.git
+
+Builds:
+  - versionName: 0.1.1
+    versionCode: 2
+    # Tag, not a sha: it must exist on the remote before the MR is opened, and it must be
+    # the commit that contains the unsigned-release fix — 0.1.0 (4ae4d4b) still carried the
+    # debug signing config, so pinning there would build the wrong artifact.
+    commit: apk-v0.1.1
+    subdir: apk
+    gradle:
+      - yes
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+    # The release build is unsigned by design (apk/app/build.gradle.kts signs release only
+    # when a gitignored keystore.properties exists), and fdroidserver signs this output with
+    # the F-Droid key. If this glob ever stops matching, the build config was changed.
+    #
+    # The Paperclip tarballs that used to sit under assets/ were removed from git in the
+    # same commit. What remains there is artwork (a cover image and the icon source) that no
+    # part of the APK build reads, so it is dropped before the build to give the binary
+    # scanner nothing to look at.
+    scandelete:
+      - assets
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 0.1.1
+CurrentVersionCode: 2
+
+MaintainerNotes: |
+  Two things a reviewer will hit, both by design:
+
+  1. The app has no INTERNET permission and makes no network requests. It is a
+     client for a shell toolkit that lives inside Termux: every command is sent
+     through Termux's com.termux.RUN_COMMAND service, and Termux performs any
+     download. Nothing is fetched until the user taps Install on a specific tool.
+
+  2. It needs Termux (com.termux, available in F-Droid) and one manual setting,
+     allow-external-apps=true in ~/.termux/termux.properties. Android does not let
+     one app change another app's settings, so the app shows the exact line to
+     paste and re-checks automatically. Without Termux, the app launches, explains
+     what is missing, and offers the F-Droid link — it does not crash.
+
+  Versioning: repo tags (v1.x) are toolkit releases, not app releases; the app is
+  versioned separately. The versionCode in apk/app/build.gradle.kts must be bumped
+  for every build submitted here, and UpdateCheckMode stays None until APK-specific
+  tags (apk-vX.Y.Z) exist.
+
+  The GitHub release APK is signed with a different key. Users moving from the
+  sideloaded APK to this build must uninstall first; that is expected and is
+  documented in the app's README.

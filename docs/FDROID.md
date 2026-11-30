@@ -1,0 +1,262 @@
+# Publishing Droid AI on F-Droid
+
+Status: **prepared and locally verified. Nothing committed, nothing submitted.** The four
+blockers are fixed in the working tree; what remains is a commit + `apk-v0.1.1` tag, then the
+`fdroiddata` merge request. Target build: **0.1.1 / versionCode 2**, unsigned.
+
+Everything below was checked against the repo as of `bdc8dc1` and against
+F-Droid's current [Inclusion Policy][ip], [Build Metadata Reference][bmr],
+[Anti-Features][af] and [description/graphics docs][desc].
+
+- Recipe draft: [`fdroid/dev.droidai.launcher.yml`](../fdroid/dev.droidai.launcher.yml)
+- Listing text: `apk/fastlane/metadata/android/en-US/` (title, summary, description, changelog)
+
+---
+
+## 1. Eligibility audit — what already passes
+
+| F-Droid requirement | State | Evidence |
+| --- | --- | --- |
+| Free software licence | ✅ | MIT, `LICENSE` at repo root |
+| Source available, same repo | ✅ | app + engine + actions in one repo |
+| Builds from source, no prebuilt code in the APK | ✅ | no `.so`, no JNI, no JAR; only androidx/Compose (Apache-2.0) |
+| Dependencies from public repos | ✅ | `google()` + `mavenCentral()` only — no JitPack, no private repo |
+| No tracking, no ads, no analytics SDK | ✅ | no such dependency in `apk/app/build.gradle.kts` |
+| No network access at all | ✅ | manifest declares **no `INTERNET` permission**; Termux performs every download |
+| No self-updater | ✅ | app never fetches its own APK |
+| Non-free dependency | ✅ (none) | Termux is GPL-3.0 and already in F-Droid |
+| Toolchain | ✅ | Gradle 8.7 wrapper, AGP 8.5.2, JDK 17 — all within buildserver defaults |
+| `minSdk`/`targetSdk` | ✅ | 28 / 34 |
+| Gradle task | ✅ | `assembleRelease` (F-Droid re-signs; see P0-1) |
+
+### Repo layout — decided: stay here
+
+F-Droid builds a **subdirectory** of any repo, so the app does not need its own
+repository. Everything the recipe needs already works with the monorepo:
+
+| F-Droid feature | Use in this repo |
+| --- | --- |
+| `subdir: apk` | Gradle project is `apk/`; `assembleRelease` runs there |
+| Metadata path `<subdir>/fastlane/metadata/android/<locale>/` | `apk/fastlane/metadata/android/en-US/` (explicitly supported) |
+| `SourceCode` / `IssueTracker` / `License` | repo root — MIT covers app and engine alike |
+| `scandelete` paths | relative to the repo root, so `assets` still means `assets/` |
+| `UpdateCheckMode: Tags` with regex | `^apk-v([0-9.]+)$` ignores the `v1.x` toolkit tags |
+
+Why not split:
+
+- **The app is written against the engine.** `docs/CONTRACT.md` defines the event
+  stream the Kotlin side parses, and the unit tests on both sides encode the same
+  shapes. A second repo makes that contract something you keep in sync by hand, and
+  an F-Droid build pinned to an app tag would silently run a different engine.
+- **A reviewer sees the whole thing.** The app's behaviour *is* `install.sh --api`;
+  in a split repo the review answer becomes "the real logic is in another project".
+  Not disqualifying, but it is the question you least want to answer in an MR.
+- **The build is not affected by repo size.** The buildserver clones the repo and
+  builds `subdir`; 30 MB of history is nothing against a 1–2 GB VM image.
+- **A split buys nothing that tags do not.** Independent release cadence is solved by
+  `apk-v*` tags (P0-3), not by a second repository.
+
+Revisit only if: the app grows its own contributors and issue tracker; the engine's
+files keep needing `scandelete` exceptions; or the APK becomes a paid/commercial
+product with a licence different from the engine's.
+
+One review risk the monorepo makes visible (it exists either way): `Termux.kt` fetches
+`refs/heads/main` at runtime, so the *engine* a user runs is not the commit that was
+reviewed. Pinning the fetch to the app's own `apk-v*` tag is the natural follow-up,
+but it is not drop-in: the app clones `--depth 1` and the toolkit's update path
+expects a real checkout, so a shallow tag clone would break updates. Raise it with the
+reviewers as "engine updates are user-initiated per tool", do not change it for the
+first submission.
+
+## 2. Blockers and fixes
+
+### P0-1. Signing — fixed (option A: release unsigned)
+
+`apk/app/build.gradle.kts` used to sign release with the **debug** key, so the recipe could
+not name a stable `output:` (F-Droid builds unsigned and signs afterwards), and a
+self-hosted repo would have shipped a debug-signed build.
+
+Applied, and verified on this machine with JDK 17:
+
+- release signing is opt-in through `keystore.properties` (gitignored); absent, the release
+  build has `signingConfig = null`.
+- `./gradlew :app:assembleRelease` now emits
+  `app/build/outputs/apk/release/app-release-unsigned.apk` (2.26 MB, `jarsigner -verify` →
+  "no manifest", `aapt2 dump badging` → `versionCode='2' versionName='0.1.1'`).
+
+```kotlin
+// apk/app/build.gradle.kts — the shape that matters, not the whole file
+import java.util.Properties
+
+val releaseKeystore: Properties? =
+    rootProject.file("keystore.properties")
+        .takeIf { it.exists() }
+        ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+
+android {
+    signingConfigs { if (releaseKeystore != null) create("release") { /* storeFile … */ } }
+    buildTypes {
+        release {
+            // null = unsigned, which is what fdroidserver expects to sign itself
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+}
+```
+
+Option **B** (a real keystore for the GitHub APK too) is still open before the first
+non-beta release; it needs only a `keystore.properties` beside `apk/`.
+
+Either way: **the F-Droid APK cannot be installed over the sideloaded one** (different
+signing key). Users must uninstall first. Say so in the release notes.
+
+### P0-2. Binary blobs in the source tree
+
+Committed tarballs:
+
+- `assets/cli-dist-v0.3.1.tar.gz` (568 KB)
+- `assets/paperclip-ui-dist-v0.3.1.tar.gz` (2.4 MB)
+
+They are **Paperclip build artifacts**, referenced nowhere in `install.sh` (which only
+looks for `assets/paperclip_manual_install.sh`, a path that does not exist either) and
+nowhere else in the repo. `paperclip_manual_install.sh` reads them from
+`$HOME/assets/`, not from the checkout. So they are dead weight *and* a
+binary-blob-scanner finding.
+
+Removed with `git rm` (history untouched — the scanner reads the checkout, not the past, so
+clone size is unchanged but nothing is flagged). The stale
+`assets/paperclip_manual_install.sh` candidate in `install.sh` is harmless (the path never
+exists) and was left alone to keep this change out of the engine.
+
+### P0-2. Binary blobs in the source tree — fixed
+
+### P0-3. App versioning vs repo versioning — prepared
+
+The repo tags are **toolkit** versions (`v1.18.0`), while the app is `0.1.0`
+(versionCode 1). `UpdateCheckMode: Tags` would therefore fire on toolkit releases and
+try to publish an unchanged APK.
+
+Applied: **0.1.1 / versionCode 2** (`aapt2 dump badging` confirms), with `changelogs/2.txt`,
+and the recipe pinned to the tag `apk-v0.1.1`.
+
+1. Tag app releases separately: `apk-v0.1.1`, `apk-v0.2.0`, …
+2. Bump `versionCode` for **every** submitted build (it must increase even when only
+   `versionName` changes).
+3. Keep `UpdateCheckMode: None` + `AutoUpdateMode: None` for the beta; switch to
+   `UpdateCheckMode: Tags` with the regex `^apk-v([0-9.]+)$` once a couple of tags exist.
+
+### P0-4. Listing metadata — done except the feature graphic
+
+F-Droid needs at least the summary and full description; screenshots are what make the
+app appear in the *Latest* tab and what reviewers use to understand a UI they cannot
+easily run (this app is useless without Termux, so reviewers rely on screenshots).
+
+At `apk/fastlane/metadata/android/en-US/` (valid because the recipe sets `subdir: apk`;
+the path must be `<subdir>/fastlane/metadata/android/<locale>/`):
+
+- `title.txt`, `short_description.txt` (41 chars, max 80), `full_description.txt` (1.9 KB, max 4000)
+- `changelogs/1.txt`, `changelogs/2.txt` (filename = versionCode)
+- `images/phoneScreenshots/1.png` Home, `2.png` Tools, `3.png` Device, `4.png` Settings —
+  captured from device `JSN-L22` (API 29) over adb at 720×1560. No failure-banner shot:
+  inducing one means force-stopping Termux on a live device, which kills the services
+  the app exists to supervise.
+
+Optional and still missing: `images/featureGraphic.png` (1024×500 promo banner). The app
+icon is taken from the APK, so `images/icon.png` is not required.
+
+### P1. Anti-feature: `NonFreeAdd`
+
+The catalogue can install **n8n**, whose Sustainable Use License is not OSI-approved
+(see `ATTRIBUTIONS.md`). F-Droid's definition: *"applied to apps that, although Free
+Software themselves, promote other Non-Free applications or plugins."* Declaring it
+proactively in the recipe is better than being told to add it.
+
+Note what does **not** apply: `NonFreeNet`, `Tracking`, `Ads`, `NonFreeDep` — the app
+has no network permission, no analytics, and Termux is free software in F-Droid.
+
+### P1. `assembleRelease` is never built in CI — fixed
+
+`.github/workflows/lint.yml` built `assembleDebug` only, so R8/minification failures would
+surface first on F-Droid's buildserver. It now also runs `assembleRelease` and asserts that
+`app-release-unsigned.apk` exists — i.e. that nobody has wired the debug key back in.
+
+### P1. `READ_EXTERNAL_STORAGE` without `maxSdkVersion`
+
+A reviewer may ask. It is used to read `~/storage/shared/droid-ai/progress.ndjson` for
+live step progress. Honest answer for the MR: it is optional (the app works without
+the grant, showing elapsed time only). Two caveats to state rather than hide: the
+permission has no effect from API 33, and `requestLegacyExternalStorage` is a no-op
+above API 29 — so the feature is Android 9–12 only today. Add
+`android:maxSdkVersion="32"` and mention it in the MR if asked.
+
+### Not a blocker, but expect the question
+
+*"The app does nothing until the user pastes a line into another app."* It is real:
+Termux gates `RUN_COMMAND` behind `allow-external-apps`, and one app cannot flip
+another app's setting. The app shows the exact line, offers a copy button, and
+re-checks automatically. This is in `MaintainerNotes`; keep it there.
+
+## 3. What is needed — checklist
+
+### Repo (before submitting)
+
+1. [x] Signing decided: **A**, release is unsigned unless `keystore.properties` exists.
+       Verified: `assembleRelease` → `app-release-unsigned.apk`, `versionCode 2`.
+2. [x] `git rm` the two Paperclip tarballs (history left alone). The dead
+       `assets/paperclip_manual_install.sh` candidate stays in `install.sh` — harmless,
+       and removing it would drag the engine into this change.
+3. [x] CI now builds `assembleRelease` and asserts the APK is unsigned.
+4. [ ] `README.md`: **after** the app is accepted, replace "sideloaded only / debug key"
+       with the F-Droid line. Not before — it would be a false claim today.
+5. [ ] `AGENTS.md` (release section): record the versionCode rule, the `apk-v*` tag
+       scheme, and the signing decision.
+6. [x] Screenshots: `apk/fastlane/.../images/phoneScreenshots/{1..4}.png`. Optional
+       feature graphic still missing.
+7. [ ] Commit, then `git tag -a apk-v0.1.1 -m "Droid AI 0.1.1"` and push both — the recipe
+       points at that tag.
+
+### Observed while taking screenshots
+
+On `JSN-L22`, Home showed `Hermes 2026.9.24` in one snapshot and a bare `Hermes` (no
+version) a minute later, after a refresh. The installed-tool *set* is supposed to survive
+a `--fast` poll and the version evidently does not. Not an F-Droid issue, and not fixed
+here — worth a look in `HomeViewModel`/`Protocol` before the listing screenshot is
+regenerated.
+
+### Submission
+
+1. [ ] Validate the recipe:
+
+    ```bash
+    pipx install fdroidserver
+    git clone --depth 1 https://gitlab.com/fdroid/fdroiddata.git
+    cd fdroiddata
+    cp ../droid-ai-toolkit/fdroid/dev.droidai.launcher.yml metadata/
+    fdroid readmeta
+    fdroid rewritemeta dev.droidai.launcher
+    fdroid lint dev.droidai.launcher
+    fdroid build -v -l dev.droidai.launcher     # needs ANDROID_HOME + JDK 17
+    ```
+
+2. [ ] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
+       titled `New app: Droid AI (dev.droidai.launcher)`.
+3. [ ] Answer the review: attach screenshots, point at `MaintainerNotes`, and state the
+       Termux/manual-setting constraint up front.
+
+Expect days-to-weeks for review, then the APK appears in the main repo signed with
+F-Droid's key. Nothing else about the engine changes — `install.sh --api` is untouched
+by any of this.
+
+## 4. Faster alternatives while the MR is in review
+
+- **Self-hosted F-Droid repo** (`fdroidserver` + a GitHub Pages `fdroid/repo`): you
+  control signing and timing, and the F-Droid client can subscribe to it. ~1 hour of
+  setup; the metadata file and fastlane text above are reused unchanged.
+- **IzzyOnDroid** (`gitlab.com/IzzyOnDroid/repo`): third-party repo with a short
+  review, accepts apps built from source. Good bridge for a beta; the main-repo MR can
+  proceed in parallel.
+
+[ip]: https://f-droid.org/docs/Inclusion_Policy/
+[bmr]: https://f-droid.org/docs/Build_Metadata_Reference/
+[af]: https://f-droid.org/docs/Anti-Features/
+[desc]: https://f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots/
