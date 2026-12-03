@@ -4875,7 +4875,7 @@ _hermes_ensure_honcho_memory_plugin() {
     fi
     (cd "$tmp" && git sparse-checkout set hermes-plugin-honcho) >>"$LOG_FILE" 2>&1 || true
     mkdir -p "$home/plugins"
-    if ! cp -r "$tmp/hermes-plugin-honcho" "$home/plugins/honcho" >>"$LOG_FILE" 2>&1; then
+    if ! cp -R "$tmp/hermes-plugin-honcho" "$home/plugins/honcho" >>"$LOG_FILE" 2>&1; then
         warn_msg "Could not copy the honcho plugin into $home/plugins"
         rm -rf "$tmp"
         return 1
@@ -5710,8 +5710,8 @@ install_paperclip() {
     if [ "$mode" == "update" ]; then
         local pc_backup="$HOME/.paperclip_backup_$(date +%Y%m%d%H%M%S)"
         mkdir -p "$pc_backup"
-        [ -d "$HOME/paperclip/instances/default" ] && cp -r "$HOME/paperclip/instances/default" "$pc_backup/" 2>/dev/null || true
-        [ -d "$HOME/paperclip/config" ] && cp -r "$HOME/paperclip/config" "$pc_backup/" 2>/dev/null || true
+        [ -d "$HOME/paperclip/instances/default" ] && cp -R "$HOME/paperclip/instances/default" "$pc_backup/" 2>/dev/null || true
+        [ -d "$HOME/paperclip/config" ] && cp -R "$HOME/paperclip/config" "$pc_backup/" 2>/dev/null || true
         [ -f "$HOME/paperclip/ecosystem.config.cjs" ] && cp "$HOME/paperclip/ecosystem.config.cjs" "$pc_backup/" 2>/dev/null || true
         echo -e "${BLUE}Backed up Paperclip configs to $pc_backup${NC}"
     fi
@@ -5726,8 +5726,8 @@ install_paperclip() {
     # Update mode: restore backed-up configs after standalone script finishes
     if [ "$mode" == "update" ] && [ "$pc_exit" -eq 0 ] && [ -d "$pc_backup" ]; then
         status_msg "Restoring Paperclip user configs"
-        [ -d "$pc_backup/default" ] && cp -r "$pc_backup/default" "$HOME/paperclip/instances/" 2>/dev/null || true
-        [ -d "$pc_backup/config" ] && cp -r "$pc_backup/config" "$HOME/paperclip/" 2>/dev/null || true
+        [ -d "$pc_backup/default" ] && cp -R "$pc_backup/default" "$HOME/paperclip/instances/" 2>/dev/null || true
+        [ -d "$pc_backup/config" ] && cp -R "$pc_backup/config" "$HOME/paperclip/" 2>/dev/null || true
         [ -f "$pc_backup/ecosystem.config.cjs" ] && cp "$pc_backup/ecosystem.config.cjs" "$HOME/paperclip/" 2>/dev/null || true
         rm -rf "$pc_backup"
         success_msg

@@ -57,8 +57,12 @@ t_eq "number" "$(printf '%s' "$PAYLOAD" | jq -r '.node_procs | type')" "node_pro
 # The promise is "well under a second, no interpreter". A regression that reaches for jq or pm2
 # here would still pass every assertion above, so the cost itself is asserted.
 now_ns() {
-    if date +%s%N 2>/dev/null | grep -q '^[0-9]\{19\}$'; then
-        date +%s%N
+    local now
+    now=$(date +%s%N 2>/dev/null)
+    # A herestring, not a pipe: under `pipefail` a `grep -q` that exits on its first match
+    # SIGPIPEs the writer and turns a successful match into a failed pipeline (SC2337).
+    if grep -q '^[0-9]\{19\}$' <<< "$now"; then
+        printf '%s\n' "$now"
     elif command -v python3 >/dev/null 2>&1; then
         python3 -c 'import time; print(int(time.time()*1e9))'
     fi
