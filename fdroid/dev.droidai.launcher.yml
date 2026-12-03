@@ -9,6 +9,8 @@ SourceCode: https://github.com/niyazmft/droid-ai-toolkit
 IssueTracker: https://github.com/niyazmft/droid-ai-toolkit/issues
 Changelog: https://github.com/niyazmft/droid-ai-toolkit/releases
 
+AutoName: Droid AI
+
 RepoType: git
 Repo: https://github.com/niyazmft/droid-ai-toolkit.git
 
@@ -20,8 +22,6 @@ Builds:
     gradle:
       - yes
     output: app/build/outputs/apk/release/app-release-unsigned.apk
-    scandelete:
-      - assets
 
 MaintainerNotes: |
   The app has no INTERNET permission and makes no network requests. It is a client for a

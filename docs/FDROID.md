@@ -39,7 +39,7 @@ repository. Everything the recipe needs already works with the monorepo:
 | `subdir: apk` | Gradle project is `apk/`; `assembleRelease` runs there |
 | Metadata path `<subdir>/fastlane/metadata/android/<locale>/` | `apk/fastlane/metadata/android/en-US/` (explicitly supported) |
 | `SourceCode` / `IssueTracker` / `License` | repo root — MIT covers app and engine alike |
-| `scandelete` paths | relative to the repo root, so `assets` still means `assets/` |
+| `scandelete` / `scanignore` | none needed today; paths are repo-root relative, so `assets` would mean `assets/` |
 | `UpdateCheckMode: Tags` with regex | `^apk-v([0-9.]+)$` ignores the `v1.x` toolkit tags |
 
 Why not split:
@@ -271,14 +271,16 @@ Default.md` is mandatory, and it encodes three rules the first draft broke:
 
 - `commit:` must be the **full 40-character hash** — a tag is explicitly disallowed.
 - The metadata must not carry `Name`/`Summary`/description/images; those belong in the upstream
-  repo's `fastlane/` folder. `Name` and `Summary` were removed; `AutoName` was not used either,
-  so the fastlane `title.txt` / `short_description.txt` are the only source.
+  repo's `fastlane/` folder. `Name` and `Summary` were removed. `AutoName` **is** required: it is
+  what `fdroid checkupdates --auto` derives from the manifest, and the CI job fails on the diff if
+  the metadata does not already contain it. It is not a substitute for fastlane's `title.txt` /
+  `short_description.txt`, which remain the source of the display text.
 - Auto-update is expected to be enabled. `UpdateCheckMode: None` became
   `AutoUpdateMode: Version` + `UpdateCheckMode: Tags ^apk-v([0-9.]+)$`.
 
 The description is now the template verbatim, with the checklists ticked, the two exceptions
-spelled out (reproducible builds not possible on an unsigned release; the fork pipeline produces
-no jobs), and the four screenshots embedded.
+spelled out (reproducible builds not possible on an unsigned release; the fork pipeline needs
+GitLab identity verification before it will create jobs), and the four screenshots embedded.
 
 Validation, in a real `--depth 1` checkout of `fdroiddata` (9,986 metadata files, so
 `config/categories.yml`, `config/antifeatures.yml` and the category icons are all present) with
@@ -293,10 +295,16 @@ Two traps that cost time:
 - A bare directory is not enough to lint: the category and anti-feature lists come from the
   checkout, so `fdroid lint` outside one reports `Development`, `System` and `NonFreeAdd` as
   invalid. False alarm — do not "fix" the recipe for it.
-- Our fork's MR pipeline reports **failed with zero jobs** (no stages, empty test report):
-  `app_verification_rules` creates no jobs in a fork's pipeline. Nothing ran, nothing was
-  tested. The checks that count run on F-Droid's side; the MR description asks them to trigger
-  CI.
+- Our fork's MR pipeline used to report **failed with zero jobs** (no stages, empty test report).
+  The cause was GitLab's anti-abuse gate, not `app_verification_rules`: the CI lint API returns
+  `Identity verification is required in order to run CI jobs`. After verifying the account at
+  <https://gitlab.com/-/identity_verification> the same pipeline created all nine jobs and ran
+  them in a fork. So a zero-job pipeline is an account problem first — check
+  `POST /projects/:id/ci/lint` before blaming the config.
+- Once the jobs ran, two recipe errors surfaced that no local lint catches: a missing
+  `AutoName` (`fdroid checkupdates --auto` rewrites the metadata and the job fails on the diff)
+  and a stale `scandelete: [assets]` (`ERROR: Unused scandelete path` — the entry only suppresses
+  a file that trips the scanner, and `assets/Cover.png` never does).
 
 Still open: their review, and the README flip that happens only once the package appears in the
 repo (README currently says to sideload the release APK, which stays true until then).
