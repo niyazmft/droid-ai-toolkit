@@ -81,6 +81,24 @@ else
     t_eq 0 0 "an invalid runner token is refused"
 fi
 
+# A device where isolated-vm cannot build must still get a runnable n8n:
+# the marker makes the env writer select n8n's supported in-process engine.
+mkdir -p "$TMP/home/n8n_server/config"
+envfile="$TMP/home/n8n_server/config/n8n.env"
+HOME="$TMP/home" PREFIX=/usr SAFE_LIMIT=512 _n8n_write_env "192.0.2.1" "$token32"
+if grep -q '^N8N_EXPRESSION_ENGINE=legacy' "$envfile"; then
+    t_eq 1 0 "no engine override without the fallback marker"
+else
+    t_eq 0 0 "no engine override without the fallback marker"
+fi
+printf 'legacy\n' >"$TMP/home/n8n_server/config/engine-fallback"
+HOME="$TMP/home" PREFIX=/usr SAFE_LIMIT=512 _n8n_write_env "192.0.2.1" "$token32"
+if grep -q '^N8N_EXPRESSION_ENGINE=legacy' "$envfile"; then
+    t_eq 0 0 "the fallback marker writes N8N_EXPRESSION_ENGINE=legacy"
+else
+    t_eq 1 0 "the fallback marker writes N8N_EXPRESSION_ENGINE=legacy"
+fi
+
 # $HOME still works, for scripts the user placed there.
 cat >"$TMP/home.sh" <<'EOF'
 #!/bin/bash

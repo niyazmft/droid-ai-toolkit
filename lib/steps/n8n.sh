@@ -9,43 +9,8 @@
 step_n8n_native() {
     local step="$1" jobs
     jobs=$(printf '%s' "$step" | jq -r '.args.jobs // 1')
-
-    # sqlite3 is fatal: without it n8n retries its database connection forever and
-    # never binds the port.
-    if n8n_module_loads sqlite3; then
-        echo "sqlite3 already loads"
-    else
-        echo "sqlite3 does not load as n8n resolves it — building"
-        _n8n_build_native sqlite3 "$jobs" || {
-            echo "sqlite3 native build failed: n8n cannot start without it"
-            return 1
-        }
-    fi
-
-    # n8n 2.x initializes its expression engine at startup and CRASHES without
-    # isolated-vm ("Could not initialize the vm expression engine"), so a build
-    # failure is fatal there. n8n 1.x could boot without it; keep the warning for
-    # an older install. Verified on 8x, 2026-12-14 (n8n 2.48.7).
-    local major
-    major=$(n8n_major_version 2>/dev/null || echo 0)
-    if n8n_module_loads isolated-vm; then
-        echo "isolated-vm already loads"
-    else
-        echo "isolated-vm does not load — building (n8n ${major}.x needs it to start)"
-        if _n8n_build_native isolated-vm "$jobs"; then
-            echo "isolated-vm built"
-        elif [ "${major:-0}" -ge 2 ]; then
-            echo "isolated-vm build failed: n8n ${major}.x cannot start without it"
-            return 1
-        else
-            echo "warning: isolated-vm build failed — expressions will not work, n8n still starts"
-        fi
-    fi
-    if ! n8n_module_loads isolated-vm && [ "${major:-0}" -ge 2 ]; then
-        echo "isolated-vm still does not load: n8n ${major}.x cannot start"
-        return 1
-    fi
-    return 0
+    # One implementation for the TUI and the app; install_n8n calls the same function.
+    n8n_ensure_native_modules "$jobs"
 }
 
 step_n8n_env() {
@@ -139,11 +104,14 @@ step_n8n_verify() {
 
     if n8n_module_loads isolated-vm; then
         echo "isolated-vm loads"
+    elif grep -q '^N8N_EXPRESSION_ENGINE=legacy' \
+        "$HOME/n8n_server/config/n8n.env" 2>/dev/null; then
+        echo "using n8n's legacy expression engine (isolated-vm unavailable)"
     else
         local major
         major=$(n8n_major_version 2>/dev/null || echo 0)
         if [ "${major:-0}" -ge 2 ]; then
-            echo "isolated-vm does not load: n8n ${major}.x cannot start"
+            echo "isolated-vm does not load and no legacy engine is configured: n8n ${major}.x cannot start"
             return 1
         fi
         echo "warning: isolated-vm missing (expressions)"

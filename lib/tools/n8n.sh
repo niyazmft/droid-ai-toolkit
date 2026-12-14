@@ -81,8 +81,21 @@ _n8n_build_native() {
 # n8n_ensure_native_modules -- make sure n8n can open its database at all.
 # sqlite3 is fatal (nothing starts without it). isolated-vm only disables
 # expressions, so its failure is reported and the user keeps a usable n8n.
+# n8n_engine_fallback_marker -- set when isolated-vm cannot be built on this device.
+#
+# n8n 2.x defaults to N8N_EXPRESSION_ENGINE=vm, which needs isolated-vm and CRASHES
+# at startup without it. The supported alternative is `legacy`, which evaluates in
+# process. The marker makes _n8n_write_env add that line, so the install still
+# produces a running n8n on a device where the C++ addon will not compile.
+n8n_engine_fallback_marker() {
+    printf '%s/n8n_server/config/engine-fallback' "$HOME"
+}
+
 n8n_ensure_native_modules() {
-    n8n_install_root >/dev/null || return 0     # not installed (e.g. bare repair)
+    local jobs="${1:-1}" major marker
+    n8n_install_root >/dev/null 2>&1 || return 0     # not installed (e.g. bare repair)
+    marker=$(n8n_engine_fallback_marker)
+    major=$(n8n_major_version 2>/dev/null || echo 0)
 
     if ! command -v node-gyp >/dev/null 2>&1; then
         error_msg "node-gyp is missing — n8n's native modules cannot be built"
@@ -96,7 +109,7 @@ n8n_ensure_native_modules() {
     else
         echo -e "${YELLOW}n8n's SQLite binding is missing:${NC} install scripts are skipped"
         echo -e "  globally, so its database driver was never compiled. Building it now."
-        if ! _n8n_build_native sqlite3 || ! n8n_module_loads sqlite3; then
+        if ! _n8n_build_native sqlite3 "$jobs" || ! n8n_module_loads sqlite3; then
             error_msg "Could not build n8n's SQLite binding — n8n cannot start without it."
             echo -e "   Build it by hand, then re-run this option:"
             echo -e "   ${BLUE}cd $(n8n_resolve_module sqlite3 2>/dev/null) && node-gyp rebuild${NC}"
@@ -106,15 +119,24 @@ n8n_ensure_native_modules() {
     fi
 
     if n8n_module_loads isolated-vm; then
+        rm -f "$marker"
         status_msg "n8n expression sandbox (isolated-vm)"
         success_msg
     else
         echo -e "${YELLOW}n8n's expression sandbox (isolated-vm) is unbuilt too.${NC}"
         echo -e "  It is C++ and can take several minutes on a phone."
-        if _n8n_build_native isolated-vm && n8n_module_loads isolated-vm; then
+        if _n8n_build_native isolated-vm "$jobs" && n8n_module_loads isolated-vm; then
+            rm -f "$marker"
             success_msg "isolated-vm built"
+        elif [ "${major:-0}" -ge 2 ]; then
+            mkdir -p "$(dirname "$marker")"
+            printf 'legacy\n' >"$marker"
+            warn_msg "isolated-vm did not build — n8n ${major}.x will use its in-process legacy expression engine"
+            echo -e "   ${BLUE}N8N_EXPRESSION_ENGINE=legacy${NC} is written into n8n.env."
+            echo -e "   Build isolated-vm later for the default vm engine:"
+            echo -e "   ${BLUE}cd $(n8n_resolve_module isolated-vm 2>/dev/null) && node-gyp rebuild -j 1${NC}"
         else
-            warn_msg "isolated-vm did not build — n8n will start, but expressions/code nodes may fail"
+            warn_msg "isolated-vm did not build — expressions/code nodes may fail"
             echo -e "   Retry later with: ${BLUE}cd $(n8n_resolve_module isolated-vm 2>/dev/null) && node-gyp rebuild --release${NC}"
         fi
     fi
@@ -281,8 +303,14 @@ _n8n_token() {
 # n8n starts a TLS listener only when N8N_SSL_CERT/N8N_SSL_KEY are also set.
 _n8n_write_env() {
     local ip="$1" token="$2" env="$HOME/n8n_server/config/n8n.env"
-    local limit="${SAFE_LIMIT:-$(get_mem_limit)}"
+    local limit="${SAFE_LIMIT:-$(get_mem_limit)}" engine_line=""
     mkdir -p "$HOME/n8n_server/config"
+    # n8n 2.x defaults to the `vm` expression engine, which needs isolated-vm. If the
+    # native step recorded that the addon cannot be built, run the supported in-process
+    # `legacy` engine instead, so n8n starts rather than crash-looping.
+    if [ -f "$(n8n_engine_fallback_marker)" ]; then
+        engine_line='N8N_EXPRESSION_ENGINE=legacy'
+    fi
 
     umask 077
     cat > "$env" <<EOF
@@ -304,6 +332,7 @@ N8N_EDITOR_BASE_URL=https://$ip:8443
 N8N_WEBHOOK_URL=https://$ip:8443
 N8N_SECURE_COOKIE=true
 N8N_PROXY_HOPS=1
+${engine_line}
 EOF
     chmod 600 "$env"
     umask 022
