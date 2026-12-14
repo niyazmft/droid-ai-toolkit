@@ -27,36 +27,19 @@ step_openclaw_patches() {
 
 # step_openclaw_config -- Termux-safe config, then the Android doctor pass.
 #
-# The jq program is copied from install_openclaw() rather than rewritten: every
-# clause in it is a bug that was found on a device (gateway.mode missing after a
-# failed doctor run; plugin entries being force-disabled; dmPolicy defaulting to
-# "pairing" and silently revoking slash commands; three keys 2026.9.x rejects
-# outright). Do not "simplify" it here and leave the other copy alone.
+# The rewrite itself lives in _openclaw_apply_config (lib/tools/openclaw.sh), which
+# install_openclaw() also calls. The jq program is the one place every device bug
+# is encoded; the two frontends must never grow separate copies again.
 step_openclaw_config() {
-    local cfg="$HOME/.openclaw/openclaw.json" tmp
+    local cfg="$HOME/.openclaw/openclaw.json"
     if [ ! -f "$cfg" ]; then
         echo "no config at $cfg — run the gateway once to generate it, then re-run"
         return 0
     fi
-    tmp=$(mktemp) || return 1
-    if ! jq '
-        .gateway.mode = (.gateway.mode // "local") |
-        del(.plugins.entries["kimi-coding"], .plugins.entries["speech-core"], .plugins.entries["image-generation-core"], .plugins.entries["video-generation-core"], .plugins.entries["media-understanding-core"]) |
-        .plugins.entries.telegram = ((.plugins.entries.telegram // {}) + {"enabled": true}) |
-        .plugins.entries.ollama = ((.plugins.entries.ollama // {}) + {"enabled": true}) |
-        if (.plugins.entries["memory-core"] | type) == "object" then . else .plugins.entries["memory-core"] = {"enabled": true} end |
-        .plugins.entries = ((.plugins.entries // {}) | with_entries(.value |= (if (type == "object" and (has("enabled") | not)) then . + {"enabled": false} else . end))) |
-        del(.channels.telegram.streamMode, .channels.telegram.chunkMode, .channels.telegram.blockStreaming, .channels.telegram.draftChunk, .channels.telegram.blockStreamingCoalesce) |
-        .channels.telegram.dmPolicy = (.channels.telegram.dmPolicy // "allowlist") |
-        del(.channels.slack.streamMode, .channels.slack.chunkMode, .channels.slack.blockStreaming, .channels.slack.blockStreamingCoalesce, .channels.slack.nativeStreaming) |
-        if (.channels.telegram.streaming? | type) != "object" then del(.channels.telegram.streaming) else . end |
-        if (.channels.slack.streaming? | type) != "object" then del(.channels.slack.streaming) else . end' \
-        "$cfg" > "$tmp"; then
-        rm -f "$tmp"
+    if ! _openclaw_apply_config "$cfg"; then
         echo "config rewrite failed — leaving $cfg untouched"
         return 1
     fi
-    mv "$tmp" "$cfg"
 
     # doctor --fix cannot complete service-ownership checks on Android; the external
     # supervisor vars are upstream's documented way to skip them. Output goes to the

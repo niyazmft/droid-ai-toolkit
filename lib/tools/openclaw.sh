@@ -13,6 +13,61 @@ get_openclaw_root() {
     fi
 }
 
+# _openclaw_apply_config <config-path> -- the single Termux-safe config rewrite.
+#
+# Both install_openclaw() (TUI) and step_openclaw_config() (app) call this. Every
+# clause below is a bug found on a device; do not "simplify" one copy and leave
+# another, because that is how the two frontends drifted before.
+#
+# Do NOT reintroduce `.channelToken`, `.ui.showSystemPrompt` or `.disableAudio`.
+# OpenClaw 2026.9.x rejects all three as unrecognized keys, which fails config
+# validation and stops the gateway booting entirely (seen on device y6):
+#   ui: Unrecognized key "showSystemPrompt"
+#   <root>: Unrecognized keys "channelToken", "disableAudio"
+# `.channelToken` was also writing a placeholder ("YOUR_BOT_TOKEN") to a key
+# upstream no longer reads — the live token is channels.telegram.botToken.
+_openclaw_apply_config() {
+    local cfg="$1" tmp
+    [ -f "$cfg" ] || return 1
+    tmp=$(mktemp) || return 1
+    if ! jq '
+        # 2026.9.x: a failed doctor run can leave a fresh config without
+        # gateway.mode, which blocks gateway start ("existing config is
+        # missing gateway.mode"). Pin local (PM2-managed on this toolkit).
+        .gateway.mode = (.gateway.mode // "local") |
+        # A config written by an older toolkit still carries these; 2026.9.x rejects
+        # them and refuses to boot, so remove them rather than only refusing to add.
+        del(.channelToken, .disableAudio, .ui.showSystemPrompt) |
+        del(.plugins.entries["kimi-coding"], .plugins.entries["speech-core"], .plugins.entries["image-generation-core"], .plugins.entries["video-generation-core"], .plugins.entries["media-understanding-core"]) |
+        .plugins.entries.telegram = ((.plugins.entries.telegram // {}) + {"enabled": true}) |
+        .plugins.entries.ollama = ((.plugins.entries.ollama // {}) + {"enabled": true}) |
+        # memory-core is only a default: if the entry already exists, that
+        # choice is kept (e.g. the user runs openclaw-honcho as the memory slot
+        # and disabled memory-core). Note the jq `//` operator treats false as
+        # empty, so this must branch on existence, not use `.enabled // true`.
+        if (.plugins.entries["memory-core"] | type) == "object" then . else .plugins.entries["memory-core"] = {"enabled": true} end |
+        # Default any remaining plugin off on low-RAM devices, but never
+        # overwrite a choice the user already made. The previous form
+        # (`.value |= . + {"enabled": false}`) rewrote every entry on every
+        # update, which silently disabled the user plugins — on y6 that was
+        # openclaw-honcho and zulip, and upstream does not re-enable them.
+        .plugins.entries = ((.plugins.entries // {}) | with_entries(.value |= (if (type == "object" and (has("enabled") | not)) then . + {"enabled": false} else . end))) |
+        del(.channels.telegram.streamMode, .channels.telegram.chunkMode, .channels.telegram.blockStreaming, .channels.telegram.draftChunk, .channels.telegram.blockStreamingCoalesce) |
+        # 2026.9.x defaults channels.telegram.dmPolicy to "pairing", which silently
+        # revokes command authorization (slash commands reply "No reply was
+        # generated") unless the sender is in the pairing store. Explicitly pin
+        # "allowlist" so allowFrom keeps governing access; user-set values win.
+        .channels.telegram.dmPolicy = (.channels.telegram.dmPolicy // "allowlist") |
+        del(.channels.slack.streamMode, .channels.slack.chunkMode, .channels.slack.blockStreaming, .channels.slack.blockStreamingCoalesce, .channels.slack.nativeStreaming) |
+        if (.channels.telegram.streaming? | type) != "object" then del(.channels.telegram.streaming) else . end |
+        if (.channels.slack.streaming? | type) != "object" then del(.channels.slack.streaming) else . end' \
+        "$cfg" > "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    mv "$tmp" "$cfg"
+}
+
 install_openclaw() {
     local mode="repair"
     # Default to the tested pin, never to an unverified release. Two measured
@@ -223,47 +278,10 @@ install_openclaw() {
         CONFIG_PATH="$HOME/.openclaw/openclaw.json"
         if [ -f "$CONFIG_PATH" ]; then
             status_msg "Configuring Termux-specific settings"
-            local tmp_cfg; tmp_cfg=$(mktemp)
-            # Single-pass jq: pin gateway mode, drop unsupported plugins, default
-            # unset plugins off, remove legacy streaming keys.
-            #
-            # Do NOT reintroduce `.channelToken`, `.ui.showSystemPrompt` or
-            # `.disableAudio` here. OpenClaw 2026.9.x rejects all three as
-            # unrecognized keys, which fails config validation and stops the gateway
-            # booting entirely (seen on device y6):
-            #   ui: Unrecognized key "showSystemPrompt"
-            #   <root>: Unrecognized keys "channelToken", "disableAudio"
-            # `.channelToken` was also writing a placeholder ("YOUR_BOT_TOKEN") to a
-            # key upstream no longer reads — the live token is
-            # channels.telegram.botToken.
-            jq '
-                # 2026.9.x: a failed doctor run can leave a fresh config without
-                # gateway.mode, which blocks gateway start ("existing config is
-                # missing gateway.mode"). Pin local (PM2-managed on this toolkit).
-                .gateway.mode = (.gateway.mode // "local") |
-                del(.plugins.entries["kimi-coding"], .plugins.entries["speech-core"], .plugins.entries["image-generation-core"], .plugins.entries["video-generation-core"], .plugins.entries["media-understanding-core"]) |
-                .plugins.entries.telegram = ((.plugins.entries.telegram // {}) + {"enabled": true}) |
-                .plugins.entries.ollama = ((.plugins.entries.ollama // {}) + {"enabled": true}) |
-                # memory-core is only a default: if the entry already exists, that
-                # choice is kept (e.g. the user runs openclaw-honcho as the memory slot
-                # and disabled memory-core). Note the jq `//` operator treats false as
-                # empty, so this must branch on existence, not use `.enabled // true`.
-                if (.plugins.entries["memory-core"] | type) == "object" then . else .plugins.entries["memory-core"] = {"enabled": true} end |
-                # Default any remaining plugin off on low-RAM devices, but never
-                # overwrite a choice the user already made. The previous form
-                # (`.value |= . + {"enabled": false}`) rewrote every entry on every
-                # update, which silently disabled the user plugins — on y6 that was
-                # openclaw-honcho and zulip, and upstream does not re-enable them.
-                .plugins.entries = ((.plugins.entries // {}) | with_entries(.value |= (if (type == "object" and (has("enabled") | not)) then . + {"enabled": false} else . end))) |
-                del(.channels.telegram.streamMode, .channels.telegram.chunkMode, .channels.telegram.blockStreaming, .channels.telegram.draftChunk, .channels.telegram.blockStreamingCoalesce) |
-                # 2026.9.x defaults channels.telegram.dmPolicy to "pairing", which silently
-                # revokes command authorization (slash commands reply "No reply was
-                # generated") unless the sender is in the pairing store. Explicitly pin
-                # "allowlist" so allowFrom keeps governing access; user-set values win.
-                .channels.telegram.dmPolicy = (.channels.telegram.dmPolicy // "allowlist") |
-                del(.channels.slack.streamMode, .channels.slack.chunkMode, .channels.slack.blockStreaming, .channels.slack.blockStreamingCoalesce, .channels.slack.nativeStreaming) |
-                if (.channels.telegram.streaming? | type) != "object" then del(.channels.telegram.streaming) else . end |
-                if (.channels.slack.streaming? | type) != "object" then del(.channels.slack.streaming) else . end' "$CONFIG_PATH" > "$tmp_cfg" && mv "$tmp_cfg" "$CONFIG_PATH"
+            # The rewrite lives in _openclaw_apply_config, so the app path
+            # (step_openclaw_config) applies exactly the same rules.
+            _openclaw_apply_config "$CONFIG_PATH" \
+                || warn_msg "Could not rewrite $CONFIG_PATH — leaving it untouched"
                         # Android: doctor's service-ownership step requires a service
                         # manager; the external-supervisor env vars skip it by upstream
                         # design (gateway is already stopped here — prepare_for_install

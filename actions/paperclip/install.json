@@ -12,7 +12,7 @@
   },
   "steps": [
     { "id": "install", "title": "Run paperclip_manual_install.sh", "run": "step_run_script",
-      "args": { "script": "$HOME/paperclip_manual_install.sh", "timeout_s": 3600 },
+      "args": { "script": "$TOOLKIT_DIR/paperclip_manual_install.sh", "timeout_s": 3600 },
       "retry_on_sigkill": 1 },
     { "id": "verify", "title": "Verify server bundle", "run": "step_verify_path",
       "args": { "path": "$HOME/paperclip/server/dist" } }

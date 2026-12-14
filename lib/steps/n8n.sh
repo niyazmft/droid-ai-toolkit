@@ -60,6 +60,60 @@ step_n8n_env() {
     return 0
 }
 
+# step_n8n_lan -- the LAN HTTPS front door the TUI already configures.
+#
+# The spec used to stop at writing n8n.env, which points n8n at
+# https://<ip>:8443 with no nginx listening there: an app-installed n8n was
+# unreachable. Reuse _n8n_apply_lan_https, which generates the certificate,
+# writes the nginx config, starts PM2 n8n and n8n-proxy, writes the watchdog and
+# prints the one-time setup password.
+#
+# wait_owner=0 on purpose: an API run cannot sit and wait for a person to create
+# the owner account, so it leaves the password-gated setup page in place.
+step_n8n_lan() {
+    local step="$1" wait_owner ip pass
+    wait_owner=$(printf '%s' "$step" | jq -r '.args.wait_owner // 0')
+    _n8n_apply_lan_https "$wait_owner" || return $?
+
+    # The app cannot read the engine's log file, and a successful step has its
+    # output replayed only on failure. The setup password is required to create
+    # the owner account, so hand it over as structured data.
+    ip=$(_n8n_lan_ip)
+    pass=""
+    if [ -f "$HOME/n8n_server/config/setup-password.txt" ]; then
+        pass=$(head -1 "$HOME/n8n_server/config/setup-password.txt" 2>/dev/null)
+    fi
+    if [ -n "${RUNNER_RESULT:-}" ]; then
+        jq -n --arg url "https://${ip}:8443" --arg pass "$pass" \
+            '{url:$url} + (if $pass != "" then {setup_password:$pass} else {} end)' \
+            >"$RUNNER_RESULT" 2>/dev/null || true
+    fi
+    return 0
+}
+
+# step_n8n_cleanup -- remove what the TUI's uninstall removes besides the project.
+#
+# step_uninstall_tool deletes tools/n8n and its shims; it cannot know about the
+# TLS proxy, the nginx process, the GCP tunnel or the data directories. Without
+# this step an app uninstall left n8n-proxy, nginx and ~/n8n_server behind.
+step_n8n_cleanup() {
+    remove_n8n_service_files >/dev/null 2>&1 || true
+    pkill -9 -f "nginx.*n8n_server/config/nginx.conf" 2>/dev/null || true
+    # Deliberately narrower than the TUI's `pkill -f n8n`: the engine's own argv
+    # contains "n8n.uninstall", so a broad pattern would kill this run.
+    pkill -9 -f "bin/n8n" 2>/dev/null || true
+    pkill -9 -f "n8n start" 2>/dev/null || true
+    pkill -9 -f "autossh.*-R 5678:localhost:5678" 2>/dev/null || true
+    if command -v pm2 >/dev/null 2>&1; then
+        pm2 delete n8n-proxy >/dev/null 2>&1 || true
+        pm2 delete n8n >/dev/null 2>&1 || true
+        pm2 save >/dev/null 2>&1 || true
+    fi
+    rm -rf "$HOME/n8n_server" "$HOME/.n8n"
+    echo "removed n8n services, TLS proxy, monitor and data"
+    return 0
+}
+
 step_n8n_verify() {
     local out
 
