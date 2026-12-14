@@ -18,7 +18,6 @@ pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitiv
 (cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
 bash tests/run.sh                                # Engine tests: 7 scripts, 89 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
-python3 scripts/self_heal.py  # Strips unused `catch (err)` params from JS/MJS only
 ```
 
 - Lint config: `eslint.config.mjs` (flat/v10, Node/browser/jest globals), `.stylelintrc.json` (Tailwind-aware), `.markdownlint.json` (line length & inline HTML allowed), `.shellcheckrc` (bash linting).
@@ -53,7 +52,6 @@ python3 scripts/self_heal.py  # Strips unused `catch (err)` params from JS/MJS o
 - `docs/CONTRACT.md`: the app ⇄ engine contract (events, exit codes, safety semantics).
 - `apk/`: Kotlin/Compose client. Termux stays the executor; the app never runs Linux
   commands itself.
-- `scripts/self_heal.py`: Lightweight Python refactor; only strips unused catch variables.
 - `package.json`: Dev-only. Defines lint scripts, `lint-staged`, and Husky prepare hook.
 
 ## Hermes Update Fix (v1.15.7)

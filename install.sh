@@ -191,16 +191,6 @@ wait_to_continue() {
     echo ""
 }
 
-# Returns a runtime indicator string for menu descriptions
-_running_indicator() {
-    local proc_pattern=$1
-    if pgrep -f "$proc_pattern" >/dev/null 2>&1; then
-        echo "${GREEN}(running)${NC}"
-    else
-        echo "${RED}(stopped)${NC}"
-    fi
-}
-
 # --- COMPATIBILITY HELPERS ---
 # The toolkit states which upstream versions it was tested against; it does not
 # enforce them. A user on a different version is asked to report back, which is
@@ -804,50 +794,6 @@ ensure_jiter_armv8l() {
     return 0
 }
 
-ensure_peer_deps() {
-    local pm=$1
-    local deps=(
-        "@slack/web-api" "@slack/bolt" "grammy" 
-        "@grammyjs/runner" "@grammyjs/transformer-throttler" "@grammyjs/types"
-        "@aws-sdk/client-bedrock" "@aws-sdk/client-bedrock-runtime"
-        "@larksuiteoapi/node-sdk"
-        "@buape/carbon"
-    )
-    
-    status_msg "Checking peer dependencies"
-    if [ "$pm" == "pnpm" ]; then
-        execute "pnpm_g add -g ${deps[*]} --prefer-offline --ignore-scripts || pnpm_g add -g ${deps[*]} --ignore-scripts" "Installing missing channel and UI dependencies"
-    else
-        execute "npm install -g ${deps[*]} --silent" "Installing missing channel and UI dependencies"
-    fi
-}
-
-ensure_openclaw_runtime_modules() {
-    local pm=$1
-    local modules=("@larksuiteoapi/node-sdk" "@buape/carbon" "grammy" "@grammyjs/runner" "@slack/web-api")
-    local global_root
-    global_root=$(npm root -g 2>/dev/null || echo "$PREFIX/lib/node_modules")
-    
-    # If pnpm, global root is different
-    if [ "$pm" == "pnpm" ] && command -v pnpm >/dev/null 2>&1; then
-        global_root=$(pnpm_root_g || echo "$global_root")
-    fi
-
-    status_msg "Linking runtime modules"
-    mkdir -p "$OPENCLAW_ROOT/node_modules"
-    
-    for mod in "${modules[@]}"; do
-        if [ -d "$global_root/$mod" ]; then
-            # Handle scoped modules (@scope/pkg)
-            if [[ "$mod" == "@"* ]]; then
-                mkdir -p "$OPENCLAW_ROOT/node_modules/${mod%/*}"
-            fi
-            ln -sf "$global_root/$mod" "$OPENCLAW_ROOT/node_modules/$mod"
-        fi
-    done
-    success_msg
-}
-
 # Intelligence Helpers
 is_installed() {
     local tool_name=$1
@@ -1023,9 +969,18 @@ get_term_size() {
     echo "$whi_rows $whi_cols"
 }
 
-WHI_SIZES=$(get_term_size)
-WHI_ROWS=$(echo "$WHI_SIZES" | awk '{print $1}')
-WHI_COLS=$(echo "$WHI_SIZES" | awk '{print $2}')
+# Compute the whiptail geometry on first use, not at script load.
+#
+# This used to run unconditionally, so every `--api status` the app's supervisor
+# sends paid for a get_term_size subshell and two awk processes it never reads.
+# The values are fixed once per process, which is what the old startup assignment
+# did too, so a resize behaves exactly as before.
+_whi_ensure_size() {
+    [ -n "${WHI_ROWS:-}" ] && return 0
+    read -r WHI_ROWS WHI_COLS <<EOF
+$(get_term_size)
+EOF
+}
 
 # show_menu <title> <items...
 # items are passed as tag desc pairs, without dynamic status prefixing.
@@ -1062,6 +1017,7 @@ show_whi_menu() {
         done
         return 1
     else
+        _whi_ensure_size
         whiptail --title "Droid AI Toolkit v$VERSION" --nocancel --ok-button "Enter" --menu "$title" "$WHI_ROWS" "$WHI_COLS" $(( ${#items[@]} / 2 )) \
             "${items[@]}" 3>&1 1>&2 2>&3
     fi
@@ -1079,6 +1035,7 @@ whiptail_confirm() {
         gum confirm "$text"
         return $?
     else
+        _whi_ensure_size
         if ! whiptail --title "Confirm" --yes-button "Yes" --no-button "No" --yesno "$text" 8 "$WHI_COLS" 3>&1 1>&2 2>&3; then
             return 1
         fi
@@ -1113,6 +1070,7 @@ whiptail_msg() {
         height=$(( $(printf '%s\n' "$text" | wc -l) + 4 ))
         [ "$height" -lt 8 ] && height=8
     fi
+    _whi_ensure_size
     [ "${WHI_ROWS:-0}" -gt 0 ] && [ "$height" -gt "$WHI_ROWS" ] && height="$WHI_ROWS"
     if command -v gum >/dev/null 2>&1; then
         echo ""
@@ -5896,18 +5854,6 @@ _openclaw_clear_stale_gateway_locks() {
     return 0
 }
 
-# Start an app in PM2 with consistent cleanup.
-# Usage: _pm2_start_app <name> <binary> [extra_pm2_args...]
-_pm2_start_app() {
-    local app_name="$1"
-    local app_bin="$2"
-    shift 2
-    pm2 delete "$app_name" 2>/dev/null || true
-    local _extra=""
-    [ $# -gt 0 ] && _extra=" $*"
-    execute "pm2 start '$app_bin' --name '$app_name'$_extra && pm2 save" "Starting $app_name in PM2"
-}
-
 # --- SSH + PM2 RESURRECT-ON-BOOT ---
 # Termux has no systemd/launchd, so `pm2 startup` cannot generate a working unit
 # here. Termux:Boot instead runs every executable file in ~/.termux/boot/ at device
@@ -6619,6 +6565,7 @@ if [ "$API_MODE" -eq 1 ]; then
     export DROIDAI_STATUS_FAST="$API_FAST"
     # Read by lib/runner.sh: capacity gates are advisory when the caller says so.
     export API_FORCE
+    # shellcheck disable=SC2119  # api_dispatch reads the parsed API_* globals, not "$@"
     api_dispatch
     exit $?
 fi

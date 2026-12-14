@@ -7,7 +7,7 @@
 #   paperclip-ui-dist-v0.3.1.tar.gz (UI dist assets)
 #
 # Falls back to ~/assets/ if download fails (for offline/rsync installs).
-# Build tarballs locally: bash build_paperclip_dist.sh
+# Build tarballs locally: bash scripts/build_paperclip_dist.sh
 # Termux dynamically exports $PREFIX. Fallback just in case.
 PREFIX=${PREFIX:-"/data/data/com.termux/files/usr"}
 
@@ -302,7 +302,7 @@ if [ "$DIST_OK" != true ]; then fail "Could not get prebuilt dist tarball. Canno
 
 # ══════════════════════════════════════════════════════════════
 # Step 8b: Revert workspace package exports to src/ for CLI (tsx) compatibility
-# build_paperclip_dist.sh patches package.json exports from src/*.ts -> dist/*.js.
+# scripts/build_paperclip_dist.sh patches package.json exports from src/*.ts -> dist/*.js.
 # The prebuilt dist tarball carries these patched files. But the CLI runs TypeScript
 # source via tsx and needs src/ exports to see all latest APIs (e.g. anchorSnapshotToSelector).
 # The server dist/index.js uses self-contained compiled code and is unaffected.
