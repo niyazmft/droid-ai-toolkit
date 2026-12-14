@@ -97,6 +97,66 @@ N8N_SERVICE_DIR="$PREFIX/var/service/n8n"
 PAPERCLIP_SERVICE_DIR="$PREFIX/var/service/paperclip"
 TERMUX_BIN="$PREFIX/bin"
 
+# --- SELF-BOOTSTRAP (the piped install) ---
+# README's launch is `curl .../install.sh | bash`. A pipe has no checkout beside it, so
+# there is no lib/ or actions/ to source: the TUI would be this file's legacy copy while
+# the app runs the engine, and the two would keep drifting. Fetch the toolkit once into
+# ~/droid-ai-toolkit and re-exec the checkout copy, so both frontends run the same code.
+#
+# DROIDAI_NO_BOOTSTRAP=1 stays in this file (development / offline). The URL overrides
+# exist for the engine tests.
+TOOLKIT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    TOOLKIT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd) || TOOLKIT_DIR=""
+fi
+
+if [ -z "${TOOLKIT_DIR:-}" ] || [ ! -d "$TOOLKIT_DIR/lib" ]; then
+    if [ "${DROIDAI_NO_BOOTSTRAP:-0}" != "1" ] && [ "${DROIDAI_BOOTSTRAPPED:-0}" != "1" ]; then
+        _droidai_dest="${DROIDAI_DEST:-$HOME/droid-ai-toolkit}"
+        _droidai_tmp="$HOME/.droid-ai-toolkit-fetch.$$"
+        _droidai_log=$(mktemp 2>/dev/null || echo "$HOME/.droid-ai-toolkit-fetch.log")
+        _droidai_repo="${DROIDAI_BOOTSTRAP_REPO:-https://github.com/niyazmft/droid-ai-toolkit.git}"
+        _droidai_tgz="${DROIDAI_BOOTSTRAP_TGZ:-https://github.com/niyazmft/droid-ai-toolkit/archive/refs/heads/main.tar.gz}"
+        rm -rf "$_droidai_tmp"
+        _droidai_ok=0
+        printf '==> Fetching the toolkit into %s\n' "$_droidai_dest"
+        if command -v git >/dev/null 2>&1 \
+            && git clone --depth 1 "$_droidai_repo" "$_droidai_tmp" >/dev/null 2>"$_droidai_log"; then
+            _droidai_ok=1
+        elif command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 \
+            && mkdir -p "$_droidai_tmp" \
+            && curl -fsSL "$_droidai_tgz" 2>>"$_droidai_log" \
+                | tar -xz -C "$_droidai_tmp" --strip-components=1 2>>"$_droidai_log"; then
+            _droidai_ok=1
+        fi
+        if [ "$_droidai_ok" -eq 1 ] && [ -f "$_droidai_tmp/install.sh" ]; then
+            # Replace only a complete checkout, the same way the app provisions it.
+            rm -rf "$_droidai_dest"
+            mv "$_droidai_tmp" "$_droidai_dest" 2>/dev/null || _droidai_ok=0
+        else
+            _droidai_ok=0
+        fi
+        rm -f "$_droidai_log"
+        if [ "$_droidai_ok" -eq 1 ]; then
+            export DROIDAI_BOOTSTRAPPED=1
+            cd "$_droidai_dest" 2>/dev/null || true
+            exec bash ./install.sh "${ORIGINAL_ARGS[@]}"
+        fi
+        # Refresh failed. Running an existing checkout is better than refusing, but say
+        # that it may be stale: the Hermes brick came from a months-old copy on disk.
+        if [ -f "$_droidai_dest/install.sh" ]; then
+            printf 'Warning: could not refresh the toolkit; running the existing checkout at %s (it may be stale).\n' \
+                "$_droidai_dest" >&2
+            export DROIDAI_BOOTSTRAPPED=1
+            exec bash "$_droidai_dest/install.sh" "${ORIGINAL_ARGS[@]}"
+        fi
+        printf 'Error: could not download the toolkit and no checkout exists at %s.\n' \
+            "$_droidai_dest" >&2
+        printf 'Check the connection, or install git/curl/tar with: pkg install git curl tar\n' >&2
+        exit 1
+    fi
+fi
+
 # --- COMPATIBILITY: TESTED-VERSION MANIFEST (single source of truth) ---
 # Upstream versions this toolkit has been verified against on a real device.
 # "unknown" means it has never been verified and renders as "-" in the docs.
@@ -6493,16 +6553,11 @@ if [ "$N8N_CLI_MIGRATE" -eq 1 ]; then
 fi
 
 # --- MACHINE INTERFACE (--api) ---
-# Resolved from BASH_SOURCE so `bash /path/install.sh --api …` works. The
-# `curl | bash` entry point has no directory and simply skips this path.
-TOOLKIT_DIR=""
-if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
-    TOOLKIT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd) || TOOLKIT_DIR=""
-fi
-
+# TOOLKIT_DIR was resolved at the top, and a piped launch has already fetched and
+# re-executed a checkout by now (unless DROIDAI_NO_BOOTSTRAP=1).
 if [ "$API_MODE" -eq 1 ]; then
     if [ -z "$TOOLKIT_DIR" ] || [ ! -d "$TOOLKIT_DIR/lib" ]; then
-        printf '%s\n' '{"t":"error","code":2,"msg":"lib/ not found: --api must run from the toolkit checkout, not curl|bash"}'
+        printf '%s\n' '{"t":"error","code":2,"msg":"lib/ not found: --api must run from a toolkit checkout"}'
         exit 2
     fi
     if ! command -v jq >/dev/null 2>&1; then
