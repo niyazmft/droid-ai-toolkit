@@ -60,22 +60,33 @@ n8n_major_version() {
     printf '%s' "${v%%.*}"
 }
 
-# _n8n_build_native <module> [jobs] -- compile a missing addon in place.
+# _n8n_build_native <module> [jobs] [timeout_s] -- compile a missing addon in place.
 # Two attempts: node-gyp's default (it fetches the matching headers once into
 # ~/.cache/node-gyp), then Termux's own header tree. One of the two is what works
 # on-device; the second only runs after the first has already failed.
+#
+# timeout_s caps the *compile* (`timeout N node-gyp ...` inside the subshell; timeout
+# cannot run a shell function). A timeout returns 124 and skips the second attempt.
 _n8n_build_native() {
-    local mod="$1" jobs="${2:-1}" dir
+    local mod="$1" jobs="${2:-1}" cap="${3:-0}" dir timeout_prefix="" rc
     dir=$(n8n_resolve_module "$mod") || return 1
     if [ ! -d "$dir" ] || [ ! -f "$dir/binding.gyp" ]; then
         warn_msg "$mod has no buildable source at ${dir:-<unresolved>}"
         return 1
     fi
-    _survive_low_memory_kill "cd '$dir' && node-gyp rebuild -j $jobs" \
-        "Building $mod from source (native addon — takes a few minutes)" && return 0
-    _survive_low_memory_kill "cd '$dir' && node-gyp rebuild -j $jobs --nodedir='$PREFIX'" \
-        "Rebuilding $mod against the Termux headers" && return 0
-    return 1
+    if [ "${cap:-0}" -gt 0 ] && command -v timeout >/dev/null 2>&1; then
+        timeout_prefix="timeout $cap "
+    fi
+    _survive_low_memory_kill "( cd '$dir' && ${timeout_prefix}node-gyp rebuild -j $jobs )" \
+        "Building $mod from source (native addon — takes a few minutes)"
+    rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 124 ] && return 124
+    _survive_low_memory_kill "( cd '$dir' && ${timeout_prefix}node-gyp rebuild -j $jobs --nodedir='$PREFIX' )" \
+        "Rebuilding $mod against the Termux headers"
+    rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    return "$rc"
 }
 
 # n8n_ensure_native_modules -- make sure n8n can open its database at all.
@@ -125,9 +136,21 @@ n8n_ensure_native_modules() {
     else
         echo -e "${YELLOW}n8n's expression sandbox (isolated-vm) is unbuilt too.${NC}"
         echo -e "  It is C++ and can take several minutes on a phone."
-        if _n8n_build_native isolated-vm "$jobs" && n8n_module_loads isolated-vm; then
+        # Cap it. On a phone this build ran for over an hour without finishing (8x,
+        # 2026-12-15). A working n8n on the supported legacy engine beats an install
+        # that never returns; N8N_ISOLATED_VM_BUILD_SECS=0 disables the cap.
+        local build_rc=0 cap="${N8N_ISOLATED_VM_BUILD_SECS:-1200}"
+        _n8n_build_native isolated-vm "$jobs" "$cap" || build_rc=$?
+        if [ "$build_rc" -eq 0 ] && n8n_module_loads isolated-vm; then
             rm -f "$marker"
             success_msg "isolated-vm built"
+        elif [ ${build_rc:-0} -eq 124 ]; then
+            warn_msg "isolated-vm build exceeded ${cap}s — stopping it"
+            mkdir -p "$(dirname "$marker")"
+            printf 'timeout\n' >"$marker"
+            echo -e "   ${BLUE}N8N_EXPRESSION_ENGINE=legacy${NC} will be written into n8n.env."
+            echo -e "   Retry the build with a longer cap when the phone is cool and idle:"
+            echo -e "   ${BLUE}N8N_ISOLATED_VM_BUILD_SECS=7200${NC} re-run the native step."
         elif [ "${major:-0}" -ge 2 ]; then
             mkdir -p "$(dirname "$marker")"
             printf 'legacy\n' >"$marker"
