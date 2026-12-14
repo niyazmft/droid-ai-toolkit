@@ -250,7 +250,12 @@ runner_run() {
             [ -n "$RUNNER_RESULT" ] && : > "$RUNNER_RESULT"
             log_from=$(( $(wc -c < "$log" 2>/dev/null || echo 0) + 1 ))
             t0=$(date +%s)
-            "$s_run" "$step" "$spec" "${API_PARAMS:-{}}" >> "$log" 2>&1
+            # < /dev/null is load-bearing: the step list is fed to the loop below through
+            # a here-doc, so a primitive that reads stdin (apt/pkg does, even with -y on a
+            # failing transaction) consumes the remaining step JSON and the run ends after
+            # that step with "done 0". Observed on 8x, 2026-12-14: n8n's optional deps step
+            # failed, swallowed install/native/env/lan/verify, and reported success.
+            "$s_run" "$step" "$spec" "${API_PARAMS:-{}}" >> "$log" 2>&1 < /dev/null
             rc=$?
             t1=$(date +%s)
             ms=$(( (t1 - t0) * 1000 ))

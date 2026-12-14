@@ -95,7 +95,9 @@ OPENCLAW_ROOT="$PREFIX/lib/node_modules/openclaw"
 SERVICE_DIR="$PREFIX/var/service/openclaw"
 N8N_SERVICE_DIR="$PREFIX/var/service/n8n"
 PAPERCLIP_SERVICE_DIR="$PREFIX/var/service/paperclip"
-TERMUX_BIN="$PREFIX/bin"
+# The shim directory. $PREFIX/bin on a device; DROIDAI_BIN_DIR lets an isolated
+# test HOME write its shims into its own bin instead of overwriting the real ones.
+TERMUX_BIN="${DROIDAI_BIN_DIR:-$PREFIX/bin}"
 
 # --- SELF-BOOTSTRAP (the piped install) ---
 # README's launch is `curl .../install.sh | bash`. A pipe has no checkout beside it, so
