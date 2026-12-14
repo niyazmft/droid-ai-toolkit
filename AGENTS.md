@@ -16,7 +16,7 @@ pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint �
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
 (cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 7 scripts, 89 assertions
+bash tests/run.sh                                # Engine tests: 8 scripts, 104 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
 
@@ -43,12 +43,15 @@ ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a r
 
 ## Architecture
 
-- `install.sh`: Single source of truth for toolkit logic and version. Also the `--api`
-  entry point: a headless spec runner used by the app (no TUI, no TTY).
+- `install.sh`: entry point and version. Holds globals, argument parsing, the piped-install
+  bootstrap, the `COMPAT-` manifest and the TUI main loop; a piped run fetches
+  `~/droid-ai-toolkit` and re-execs that copy. Also dispatches `--api`.
 - `actions/`: declarative action specs (JSON). This is the catalog the app renders, so a
   new tool needs no APK release. `pnpm run lint:actions` validates them.
-- `lib/`: the runner plus step primitives (`lib/steps/*.sh`). Sourced only by `--api`;
-  the TUI still uses the legacy functions in `install.sh` until the phase-7 cutover.
+- `lib/`: one implementation for both frontends. `lib/core/` (UI, pkg, pnpm, compat),
+  `lib/patches/`, `lib/tools/`, `lib/services/`, `lib/uninstall.sh` and `lib/menus.sh` are
+  sourced by `install.sh` for the TUI and `--api`; `lib/steps/` + `lib/runner.sh` are the
+  `--api` step runner.
 - `docs/CONTRACT.md`: the app ⇄ engine contract (events, exit codes, safety semantics).
 - `apk/`: Kotlin/Compose client. Termux stays the executor; the app never runs Linux
   commands itself.

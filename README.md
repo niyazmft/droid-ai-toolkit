@@ -151,7 +151,7 @@ Execute the following command to start the interactive toolkit:
 curl -sSL https://raw.githubusercontent.com/niyazmft/droid-ai-toolkit/main/install.sh | bash
 ```
 
-> 📝 **What happens next:** The script launches an interactive TUI menu (`gum` if available, otherwise `whiptail`). Pick one tool at a time — downloads happen in the terminal. It is safe to re-run the script at any time. Keep Termux open and avoid switching apps during installation, as Android's Low Memory Killer may silently terminate the process. Individual tool installs typically take 2–15 minutes depending on your device and network.
+> 📝 **What happens next:** A first piped run fetches the toolkit checkout into `~/droid-ai-toolkit` and re-executes that copy, so the TUI and the Android app run identical code; later runs refresh it. Then it launches an interactive TUI menu (`gum` if available, otherwise `whiptail`). Pick one tool at a time — downloads happen in the terminal. It is safe to re-run the script at any time. Keep Termux open and avoid switching apps during installation, as Android's Low Memory Killer may silently terminate the process. Individual tool installs typically take 2–15 minutes depending on your device and network.
 >
 > 💡 **Already installed?** The toolkit offers **[R] Repair** (re-applies the Android patches, in
 > seconds) and **[U] Update** (latest upstream, patches re-applied). Neither overwrites the patches
