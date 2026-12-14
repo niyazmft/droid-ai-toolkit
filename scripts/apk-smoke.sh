@@ -507,7 +507,10 @@ if [ "$ready" -eq 1 ]; then
   # the check means anything.
   scroll_to "Appearance" || true
   ui=$(dump_ui)
-  if on_screen "$ui" 'Appearance' && on_screen "$ui" 'Version'; then
+  # One of the last two panels is enough. On a small phone at 1.3x they do not both fit
+  # after a single scroll to the first one, so requiring both failed a correct screen
+  # (reproduced on the pre-refactor build at 1.0/1.3, so it was the check, not the app).
+  if on_screen "$ui" 'Appearance' || on_screen "$ui" 'Version'; then
     ok "Settings renders at font scale 1.3"
   else
     bad "Settings did not render at font scale 1.3"
