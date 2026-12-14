@@ -7,6 +7,15 @@
 # n8n_install_root -- where the installed n8n package lives (pnpm or npm layout)
 n8n_install_root() {
     local root
+    # The app installs n8n into its own project (tools/n8n). Prefer that, then fall
+    # back to the legacy global layout older toolkit versions used. Resolving only
+    # the global root made step_n8n_native/verify fail on a device where n8n exists
+    # only in tools/n8n (found on 8x, 2026-12-14: the native build was never tried).
+    root="$(tool_dir n8n)"
+    if [ -e "$root/node_modules/n8n" ]; then
+        printf '%s' "$root/node_modules/n8n"
+        return 0
+    fi
     root=$(pnpm_root_g 2>/dev/null || true)
     if [ -n "$root" ] && [ -e "$root/n8n" ]; then
         echo "$root/n8n"
@@ -37,6 +46,18 @@ n8n_module_loads() {
     root=$(n8n_install_root) || return 1
     real=$(readlink -f "$root") || return 1
     ( cd "$real" && node -e 'require(process.argv[1])' "$mod" ) >/dev/null 2>&1
+}
+
+# n8n_major_version -- the installed n8n major, or 0 when unknown.
+#
+# n8n 2.x needs isolated-vm to start; 1.x could boot without it. The native step and
+# verify use this rather than a stale "it boots either way" assumption.
+n8n_major_version() {
+    local root v
+    root=$(n8n_install_root 2>/dev/null) || { printf '0'; return 0; }
+    v=$(jq -r '.version // empty' "$root/package.json" 2>/dev/null)
+    [ -n "$v" ] || { printf '0'; return 0; }
+    printf '%s' "${v%%.*}"
 }
 
 # _n8n_build_native <module> [jobs] -- compile a missing addon in place.
@@ -152,9 +173,21 @@ _n8n_settings_ready() {
 }
 
 _n8n_wait_settings() {
-    local deadline=$((SECONDS + 900))
+    local deadline=$((SECONDS + 900)) restarts tick=0
     while [ $SECONDS -lt $deadline ]; do
         _n8n_settings_ready && return 0
+        # A crash loop must not look like a slow start: with isolated-vm missing, n8n
+        # restarts forever and this poll sat for the full 15 minutes (8x, 2026-12-14).
+        tick=$((tick + 1))
+        if [ $((tick % 5)) -eq 0 ]; then
+            restarts=$(pm2 jlist 2>/dev/null \
+                | jq -r '.[] | select(.name == "n8n") | .pm2_env.restart_time // 0' 2>/dev/null \
+                | head -1)
+            if [ "${restarts:-0}" -ge 3 ]; then
+                error_msg "n8n restarted ${restarts} times without answering — see: pm2 logs n8n"
+                return 1
+            fi
+        fi
         sleep 2
     done
     return 1
@@ -233,8 +266,11 @@ _n8n_token() {
         fi
         [ -n "$token" ] || token=$(od -An -tx1 -N32 /dev/urandom 2>/dev/null | tr -d ' \n')
     fi
+    # The token is opaque to n8n; both the hex form generated here and the
+    # alphanumeric form written by step_n8n_env are valid. Reject only values that
+    # cannot be a token (empty, whitespace/quotes, too short).
     case "$token" in
-        ""|*[!0-9a-f]*) return 1 ;;
+        ""|*[!A-Za-z0-9_-]*) return 1 ;;
     esac
     [ ${#token} -ge 32 ] || return 1
     printf '%s' "$token"

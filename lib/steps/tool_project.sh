@@ -16,13 +16,7 @@
 #   ~/.local/share/pnpm/tools/<tool>/         package.json + node_modules (per tool)
 #   $PREFIX/bin/<bin>                         exec wrapper -> that tool's binary
 
-tool_root() {
-    printf '%s/tools' "${PNPM_TOOL_ROOT:-$HOME/.local/share/pnpm}"
-}
-
-tool_dir() {
-    printf '%s/%s' "$(tool_root)" "$1"
-}
+# tool_root/tool_dir live in lib/core/pnpm.sh, so the TUI can use them too.
 
 step_pnpm_tool() {
     local step="$1" tool name spec dir current heap rc backup=""

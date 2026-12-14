@@ -4,6 +4,19 @@
 # Split out of install.sh; sourced by both the TUI and --api so there is one
 # implementation of every tool.
 
+# tool_root / tool_dir -- the per-tool pnpm project layout (one project per tool).
+#
+# These live in core, not in lib/steps/tool_project.sh, because the TUI also needs
+# them: n8n's module resolver prefers the app-installed tools/n8n project over the
+# legacy global root, and install_n8n runs from the text menu.
+tool_root() {
+    printf '%s/tools' "${PNPM_TOOL_ROOT:-$HOME/.local/share/pnpm}"
+}
+
+tool_dir() {
+    printf '%s/%s' "$(tool_root)" "$1"
+}
+
 # pnpm (v10+) may print warnings to stdout when npm_config_force=true.
 # This helper isolates the actual path by taking the last non-empty line.
 pnpm_root_g() {

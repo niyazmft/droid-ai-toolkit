@@ -43,6 +43,44 @@ rc=$?
 t_eq 0 "$rc" "a \$TOOLKIT_DIR script runs"
 t_contains "$out" "toolkit script ran" "the toolkit-relative script executed"
 
+# n8n's resolver must prefer the app's per-tool project over the legacy global root.
+# shellcheck source=/dev/null
+. "$REPO_ROOT/lib/core/pnpm.sh"
+# shellcheck source=/dev/null
+. "$REPO_ROOT/lib/tools/n8n.sh"
+mkdir -p "$TMP/pnpm/tools/n8n/node_modules/n8n" \
+    "$TMP/pnpm/tools/n8n/node_modules/sqlite3"
+printf '{"name":"n8n","version":"2.48.7"}\n' >"$TMP/pnpm/tools/n8n/node_modules/n8n/package.json"
+printf '{"name":"sqlite3"}\n' >"$TMP/pnpm/tools/n8n/node_modules/sqlite3/package.json"
+t_eq "$TMP/pnpm/tools/n8n/node_modules/n8n" \
+    "$(PNPM_TOOL_ROOT="$TMP/pnpm" n8n_install_root)" \
+    "n8n resolves the tools/n8n project"
+if command -v node >/dev/null 2>&1; then
+    # readlink -f normalises macOS's /var -> /private/var in the resolver, so compare
+    # against the physical path rather than the mktemp spelling.
+    expected=$(cd "$TMP/pnpm/tools/n8n/node_modules/sqlite3" && pwd -P)
+    t_eq "$expected" \
+        "$(PNPM_TOOL_ROOT="$TMP/pnpm" n8n_resolve_module sqlite3)" \
+        "n8n resolves a transitive module inside tools/n8n"
+else
+    printf '  SKIP  node is not installed\n'
+fi
+
+t_eq "2" "$(PNPM_TOOL_ROOT="$TMP/pnpm" n8n_major_version)" \
+    "n8n's major version is read from the tool project"
+
+# The token reader must accept what the env step writes (alphanumeric), not only hex.
+token32="abcdefghijklmnopqrstuvwxyz012345"
+printf 'N8N_RUNNERS_AUTH_TOKEN="%s"\n' "$token32" >"$TMP/n8n.env"
+t_eq "$token32" "$(_n8n_token "$TMP/n8n.env")" \
+    "an alphanumeric runner token is accepted"
+printf 'N8N_RUNNERS_AUTH_TOKEN="short"\n' >"$TMP/n8n-bad.env"
+if _n8n_token "$TMP/n8n-bad.env" >/dev/null 2>&1; then
+    t_eq 1 0 "an invalid runner token is refused"
+else
+    t_eq 0 0 "an invalid runner token is refused"
+fi
+
 # $HOME still works, for scripts the user placed there.
 cat >"$TMP/home.sh" <<'EOF'
 #!/bin/bash

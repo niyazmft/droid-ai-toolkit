@@ -22,16 +22,28 @@ step_n8n_native() {
         }
     fi
 
-    # isolated-vm is loaded lazily for expressions; n8n boots without it, so a
-    # failure here is a warning, not a failed install.
+    # n8n 2.x initializes its expression engine at startup and CRASHES without
+    # isolated-vm ("Could not initialize the vm expression engine"), so a build
+    # failure is fatal there. n8n 1.x could boot without it; keep the warning for
+    # an older install. Verified on 8x, 2026-12-14 (n8n 2.48.7).
+    local major
+    major=$(n8n_major_version 2>/dev/null || echo 0)
     if n8n_module_loads isolated-vm; then
         echo "isolated-vm already loads"
     else
+        echo "isolated-vm does not load — building (n8n ${major}.x needs it to start)"
         if _n8n_build_native isolated-vm "$jobs"; then
             echo "isolated-vm built"
+        elif [ "${major:-0}" -ge 2 ]; then
+            echo "isolated-vm build failed: n8n ${major}.x cannot start without it"
+            return 1
         else
             echo "warning: isolated-vm build failed — expressions will not work, n8n still starts"
         fi
+    fi
+    if ! n8n_module_loads isolated-vm && [ "${major:-0}" -ge 2 ]; then
+        echo "isolated-vm still does not load: n8n ${major}.x cannot start"
+        return 1
     fi
     return 0
 }
@@ -42,18 +54,20 @@ step_n8n_env() {
 
     ip=$(printf '%s' "$step" | jq -r '.args.ip // empty')
     if [ -z "$ip" ]; then
-        ip=$(ip route get 1 2>/dev/null | awk '{print $NF; exit}')
+        # _n8n_lan_ip reads the `src` field (or wlan0's inet); the old
+        # `ip route get 1 | awk '{print $NF}'` returned the trailing `uid 10162`
+        # on 8x, so the env file named the host "10162" (found 2026-12-14).
+        ip=$(_n8n_lan_ip)
     fi
     [ -n "$ip" ] || ip=127.0.0.1
 
     # Keep an existing runner token: rotating it orphans the runner processes.
-    token=""
-    if [ -f "$env" ]; then
-        token=$(sed -n 's/^N8N_RUNNERS_AUTH_TOKEN="\(.*\)"/\1/p' "$env" | head -1)
-    fi
-    if [ -z "$token" ]; then
-        token=$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
-    fi
+    # _n8n_token is the one reader for this value; its validation accepts the
+    # alphanumeric token this step used to generate (it rejected it as non-hex,
+    # which made the LAN step fail right after the env step wrote the token).
+    token=$(_n8n_token "$env" 2>/dev/null || true)
+    [ -n "$token" ] || token=$(openssl rand -hex 32 2>/dev/null || true)
+    [ -n "$token" ] || token=$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
 
     _n8n_write_env "$ip" "$token" || return 1
     echo "wrote $env (host $ip, port 5678)"
@@ -123,7 +137,17 @@ step_n8n_verify() {
     fi
     echo "sqlite3 loads"
 
-    n8n_module_loads isolated-vm && echo "isolated-vm loads" || echo "warning: isolated-vm missing (expressions)"
+    if n8n_module_loads isolated-vm; then
+        echo "isolated-vm loads"
+    else
+        local major
+        major=$(n8n_major_version 2>/dev/null || echo 0)
+        if [ "${major:-0}" -ge 2 ]; then
+            echo "isolated-vm does not load: n8n ${major}.x cannot start"
+            return 1
+        fi
+        echo "warning: isolated-vm missing (expressions)"
+    fi
 
     # Startup is slow on a loaded device; do not turn a slow banner into a failure.
     if command -v timeout >/dev/null 2>&1; then
