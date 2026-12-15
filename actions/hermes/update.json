@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "hermes.update",
+  "title": "Hermes Agent (update)",
+  "summary": "Update an existing Hermes install: git pull, re-apply the Termux fix, refresh dependencies from the wheel cache, verify, and restart the gateway. aarch64/x86_64 only.",
+  "category": "agents",
+  "requires": {
+    "arch": ["aarch64", "x86_64"],
+    "min_mem_mb": 900,
+    "min_disk_mb": 2000
+  },
+  "steps": [
+    { "id": "update", "title": "Update source and dependencies", "run": "step_hermes_update" },
+    { "id": "verify", "title": "Verify CLI", "run": "step_verify_cmd",
+      "args": { "cmd": ["hermes", "--version"], "timeout_s": 180 } },
+    { "id": "pm2", "title": "Restart gateway under PM2", "run": "step_hermes_pm2",
+      "optional": true }
+  ]
+}

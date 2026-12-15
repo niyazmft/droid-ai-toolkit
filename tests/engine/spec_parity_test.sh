@@ -22,6 +22,13 @@ t_eq "step_n8n_lan" \
 t_eq "step_n8n_cleanup" \
     "$(jq -r '.steps[] | select(.id == "cleanup") | .run' "$n8n_uninstall")" \
     "n8n uninstall stops the proxy and removes its data"
+
+hermes_install="$REPO_ROOT/actions/hermes/install.json"
+hermes_update="$REPO_ROOT/actions/hermes/update.json"
+t_eq "step_hermes_install" "$(jq -r '.steps[0].run' "$hermes_install")" \
+    "the primary Hermes action dispatches install/repair"
+t_eq "step_hermes_update" "$(jq -r '.steps[0].run' "$hermes_update")" \
+    "the Hermes update action runs the shared update body"
 t_eq "\$TOOLKIT_DIR/paperclip_manual_install.sh" \
     "$(jq -r '.steps[] | select(.run == "step_run_script") | .args.script' "$paperclip")" \
     "Paperclip's installer resolves against the checkout"

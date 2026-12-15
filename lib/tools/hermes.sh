@@ -760,6 +760,13 @@ install_hermes() {
         confirm_action "Install Hermes Agent" || return 0
     fi
 
+    _hermes_run_mode "$mode"
+}
+
+# _hermes_run_mode <mode> -- the non-interactive install/update/reinstall/fix body.
+# Extracted from install_hermes so the app's step primitive runs the same code as the TUI.
+_hermes_run_mode() {
+    local mode="$1"
     echo -e "\n${BLUE}${mode^}ing Hermes Agent...${NC}"
     echo -e "${YELLOW}NOTE: Hermes requires compiling Rust dependencies which takes${NC}"
     echo -e "${YELLOW}a significant amount of time. This is normal - please be patient.${NC}"
@@ -1073,8 +1080,6 @@ install_hermes() {
     wait_to_continue
 }
 
-# Restore Hermes from a timestamped backup created during [R] Reinstall.
-# Offers cherry-pick (configs only) or full restore, then regenerates wrapper.
 restore_hermes_backup() {
     local backups
     backups=$(find "$HOME" -maxdepth 1 -type d -name '.hermes.bak.*' | sort)
