@@ -706,7 +706,7 @@ install_n8n() {
     if is_installed "n8n"; then
         local choice
         choice=$(show_whi_menu "n8n is already installed  |  Use ↑/↓ and Enter" \
-            "REPAIR"   "[R]  Repair Config/Watchdog (Fast)" \
+            "REPAIR"   "[R]  Repair native modules, config and LAN (restarts n8n)" \
             "UPDATE"   "[U]  Update to Latest (Full re-install)" \
             ""         "" \
             "BACK"     "<--  BACK TO WORKFLOWS MENU") || return 0
@@ -720,131 +720,13 @@ install_n8n() {
         confirm_action "Install n8n Server" || return 0
     fi
 
-    begin_install
-    echo -e "\n${BLUE} $([[ "$mode" == "repair" ]] && echo "Repairing" || echo "Setting up") n8n Android Infrastructure...${NC}"
-    prepare_for_install "n8n" "openclaw"
-
-    if [[ "$mode" == "full" ]]; then
-        smart_pkg_install nodejs-lts python autossh tmux cronie nginx openssl-tool
-
-    ensure_nodejs_links
-    fi
-
-    PKG_MANAGER=$(select_package_manager "n8n")
-    [[ "$PKG_MANAGER" == "back" ]] && return 0
-
-    if [[ "$mode" == "full" ]]; then
-        local n8n_root=""
-        if [ "$PKG_MANAGER" == "pnpm" ]; then
-            n8n_root="$(pnpm_root_g)/n8n"
-        else
-            n8n_root="$(npm root -g 2>/dev/null)/n8n"
-        fi
-        
-        echo -e "${YELLOW}Replacing the n8n installation:${NC}"
-        echo -e "  - the installed package is deleted first, then downloaded again"
-        echo -e "  - your workflows, credentials and settings in ~/.n8n are NOT touched"
-        status_msg "Preparing clean slate"
-        rm -rf "$n8n_root"
-        success_msg
-
-        if [ "$PKG_MANAGER" == "npm" ]; then
-            execute "npm install -g n8n@latest" "Installing n8n globally via npm" || {
-                error_msg "n8n was NOT installed — the download failed (see above)."
-                echo -e "   Your workflows and credentials in ${BLUE}~/.n8n${NC} are untouched. Re-run the install."
-                wait_to_continue
-                return 1
-            }
-        else
-            execute "pnpm_g add -g n8n@latest --force --ignore-scripts" "Installing n8n globally via pnpm" || {
-                error_msg "n8n was NOT installed — the pnpm step failed (see above)."
-                echo -e "   Your workflows and credentials in ${BLUE}~/.n8n${NC} are untouched. Re-run the install."
-                wait_to_continue
-                return 1
-            }
-        fi
-    fi
-
-    # `--ignore-scripts` above means the database driver was never built (see the
-    # header note). Both modes run this: a repair on a half-installed n8n is
-    # exactly the case that needs it.
-    n8n_ensure_native_modules || { wait_to_continue; return 1; }
-
-    TOTAL_RAM=$(free -m | awk '/^Mem:/{print $2}')
-    SAFE_LIMIT=$(get_mem_limit)
-    
-    echo -e "\n${YELLOW} MEMORY ALLOCATION:${NC}"
-    echo -e "Detected Total RAM: ${BLUE}${TOTAL_RAM}MB${NC}"
-    echo -e "Applying Safe Limit: ${GREEN}${SAFE_LIMIT}MB${NC}"
-    
-    status_msg "Creating directories"
-    mkdir -p "$HOME/n8n_server/config" "$HOME/n8n_server/scripts" "$HOME/n8n_server/python" "$HOME/.termux/boot"
-    success_msg
-
-    if [[ "$mode" == "full" ]] || [ ! -f "$HOME/n8n_server/scripts/n8n-monitor.sh" ]; then
-        status_msg "Creating monitoring script"
-        cat <<'EOF' > "$HOME/n8n_server/scripts/n8n-monitor.sh"
-#!/bin/bash
-N8N_SESSION="n8n_server"
-TUNNEL_SESSION="n8n_tunnel"
-PROXY_SESSION="n8n_proxy"
-ENV_FILE=~/n8n_server/config/n8n.env
-NGINX_CONF=~/n8n_server/config/nginx.conf
-LOG_FILE=~/n8n_monitor.log
-
-N8N_START="set -a; source $ENV_FILE; set +a; n8n start"
-
-if [ -f "$NGINX_CONF" ] && ! pgrep -f "nginx.*n8n_server/config/nginx.conf" >/dev/null; then
-    echo "[$(date)] [PROXY] nginx not found. Restarting..." >> "$LOG_FILE"
-    tmux kill-session -t "$PROXY_SESSION" 2>/dev/null
-    tmux new-session -d -s "$PROXY_SESSION" "nginx -c $NGINX_CONF -g 'daemon off;'"
-fi
-
-if ! pgrep -f "n8n start" > /dev/null; then
-    echo "[$(date)]  n8n not found. Restarting..." >> "$LOG_FILE"
-    tmux kill-session -t "$N8N_SESSION" 2>/dev/null
-    tmux new-session -d -s "$N8N_SESSION" "$N8N_START"
-fi
-
-if [ -f ~/n8n_server/config/tunnel.conf ]; then
-    source ~/n8n_server/config/tunnel.conf
-    if ! pgrep -f "autossh.*-R 5678:localhost:5678" > /dev/null; then
-        echo "[$(date)] [TUNNEL] Tunnel not found. Re-establishing..." >> "$LOG_FILE"
-        tmux kill-session -t "$TUNNEL_SESSION" 2>/dev/null
-        tmux new-session -d -s "$TUNNEL_SESSION" "$TUNNEL_CMD"
-    fi
-fi
-EOF
-        chmod +x "$HOME/n8n_server/scripts/n8n-monitor.sh"
-        success_msg
-    fi
-
-    status_msg "Configuring n8n LAN HTTPS"
-    if ! _n8n_apply_lan_https 1; then
-        error_msg "n8n LAN HTTPS setup did not complete"
-        echo -e "   n8n may still be loopback-only. Check ${BLUE}$LOG_FILE${NC}, then re-run Repair."
-        wait_to_continue
-        return 1
-    fi
-    success_msg
-
-    # Two independent proofs, because either one alone has lied on this device:
-    # `command -v n8n` passes while the package is deleted (the pnpm shim
-    # survives), and `n8n --version` passes while the database driver is missing
-    # (the launcher exits before it opens the DB — the v1.17.10 state on 8x).
-    if health_check "n8n" "n8n --version" && n8n_module_loads sqlite3 \
-       && [ "$(_n8n_http_code "https://127.0.0.1:8443/rest/settings")" = "200" ]; then
-        echo -e "\n${GREEN} n8n successfully $([[ "$mode" == "repair" ]] && echo "repaired" || echo "installed")!${NC}"
+    # The specs never run `pm2 kill`, so a repair/update no longer stops OpenClaw
+    # and Hermes. The LAN step restarts n8n and its proxy.
+    if [ "$mode" = "repair" ]; then
+        tui_run_action n8n.repair --fresh
     else
-        error_msg "n8n did not run after installing — the package is incomplete."
-        echo -e "   Re-run this option, or check ${BLUE}$LOG_FILE${NC} for the failing step."
-        wait_to_continue
-        return 1
+        tui_run_action n8n.install --fresh
     fi
-    echo -e "\n${YELLOW}  NEXT STEPS:${NC}"
-    echo -e "1. n8n is running in PM2 as ${BLUE}n8n${NC} and ${BLUE}n8n-proxy${NC}; pm2 save is already done."
-    echo -e "2. Open the HTTPS URL above from any device on the same Wi-Fi."
-    echo -e "   Accept the self-signed certificate once, or install ca.crt to remove the warning."
     wait_to_continue
 }
 

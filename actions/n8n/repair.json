@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "n8n.repair",
+  "title": "Repair n8n",
+  "summary": "Rebuild n8n's native modules, rewrite n8n.env, and re-create the LAN HTTPS proxy and PM2 entries without reinstalling n8n.",
+  "category": "workflows",
+  "requires": {
+    "arch": ["aarch64", "armv8l", "x86_64"],
+    "min_mem_mb": 700,
+    "min_disk_mb": 3000
+  },
+  "steps": [
+    { "id": "native", "title": "Build native modules", "run": "step_n8n_native",
+      "args": { "jobs": 1 }, "idempotent": true },
+    { "id": "env", "title": "Write environment file", "run": "step_n8n_env",
+      "idempotent": true },
+    { "id": "lan", "title": "Set up LAN HTTPS (nginx + PM2)", "run": "step_n8n_lan",
+      "args": { "wait_owner": 0 }, "idempotent": true },
+    { "id": "verify", "title": "Verify", "run": "step_n8n_verify" }
+  ]
+}

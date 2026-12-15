@@ -35,6 +35,12 @@ t_eq "step_pi_agents_md" \
 t_eq "step_gemini_patch" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/gemini/repair.json")" \
     "gemini.repair re-applies the Android patch"
+t_eq "step_n8n_native" \
+    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/n8n/repair.json")" \
+    "n8n.repair rebuilds native modules"
+t_eq "step_pm2_stop" \
+    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/openclaw/repair.json")" \
+    "openclaw.repair stops the gateway first"
 t_eq "\$TOOLKIT_DIR/paperclip_manual_install.sh" \
     "$(jq -r '.steps[] | select(.run == "step_run_script") | .args.script' "$paperclip")" \
     "Paperclip's installer resolves against the checkout"

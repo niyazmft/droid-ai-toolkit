@@ -18,11 +18,22 @@
 
 # tool_root/tool_dir live in lib/core/pnpm.sh, so the TUI can use them too.
 
+# _pnpm_requested_version <params-json> -- a caller's --arg version= value, or empty.
+#
+# The spec's args.spec is the default; the TUI's OpenClaw [L]/[V] choices pass
+# --arg version=... and that wins. Kept separate so it can be tested without pnpm.
+_pnpm_requested_version() {
+    printf '%s' "${1:-{}}" | jq -r '.version // empty' 2>/dev/null
+}
+
 step_pnpm_tool() {
-    local step="$1" tool name spec dir current heap rc backup=""
+    local step="$1" tool name spec dir current heap rc backup="" params requested
     tool=$(printf '%s' "$step" | jq -r '.args.tool // empty')
     name=$(printf '%s' "$step" | jq -r '.args.name // empty')
     spec=$(printf '%s' "$step" | jq -r '.args.spec // "latest"')
+    params="${3:-{}}"
+    requested=$(_pnpm_requested_version "$params")
+    [ -n "$requested" ] && spec="$requested"
 
     if [ -z "$tool" ] || [ -z "$name" ]; then
         echo "step_pnpm_tool: args.tool and args.name are required"
