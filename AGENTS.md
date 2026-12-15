@@ -16,7 +16,7 @@ pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint �
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
 (cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 17 scripts, 223 assertions
+bash tests/run.sh                                # Engine tests: 19 scripts, 254 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
 
