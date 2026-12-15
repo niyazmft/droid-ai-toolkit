@@ -63,20 +63,6 @@ compat_line() {
     fi
 }
 
-# compat_after_install <key> -- report-back prompt when a version differs
-compat_after_install() {
-    local key="$1" tested installed
-    tested=$(compat_tested "$key")
-    installed=$(compat_installed "$key")
-    [ -z "$installed" ] && return 0
-    if [ "$tested" = "unknown" ]; then
-        echo -e "   ${YELLOW}Not in the tested list yet.${NC} If ${key} ${installed} works, say so — that records it for everyone:"
-        echo -e "   ${BLUE}${REPORT_URL}${NC}"
-    elif [ "$installed" != "$tested" ]; then
-        echo -e "\n   ${YELLOW}Untested version:${NC} ${key} ${installed} (tested: ${tested})"
-        echo -e "   Works, or breaks? Either answer updates the list: ${BLUE}${REPORT_URL}${NC}"
-    fi
-}
 
 # show_report_block [key] [result] [detail] -- paste-ready compatibility report
 show_report_block() {

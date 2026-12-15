@@ -315,34 +315,6 @@ execute() {
 }
 
 
-# Stops app processes, kills PM2, and cleans lock files.
-# Usage: prepare_for_install <app_name> [extra_pkill_patterns...]
-prepare_for_install() {
-    local app="$1"
-    shift
-    # Plain-English heads-up before acting: `pm2 kill` shuts down the ENTIRE PM2
-    # daemon, so every managed service stops — not only the app being installed —
-    # and pkill -9 gives no chance to flush state. Users should know that before it
-    # happens, and know their data survives it.
-    echo -e "${YELLOW}Stopping background services first:${NC}"
-    echo -e "  - every PM2-managed service stops, not just $app (the PM2 daemon is shut down)"
-    echo -e "  - the stop is immediate, so anything mid-run is interrupted"
-    echo -e "  - your settings and data are kept — restart services later from SERVICES -> PM2"
-    status_msg "Stopping existing tasks & freeing memory"
-    pkill -9 -f "$app" 2>/dev/null || true
-    for pat in "$@"; do
-        pkill -9 -f "$pat" 2>/dev/null || true
-    done
-    command -v pm2 >/dev/null 2>&1 && pm2 kill >> "$LOG_FILE" 2>&1 || true
-    success_msg
-}
 
-# Standard install preamble: clear log file, print log path.
-begin_install() {
-    # Discard the previous run's log so this run's log is unambiguous.
-    rm -f "$LOG_FILE"
-    echo -e "${YELLOW}Verbose logs: $LOG_FILE${NC} ${BLUE}(fresh log — the previous one was cleared)${NC}
-"
-}
 
 # --- 3. TERMUX CHECK ---

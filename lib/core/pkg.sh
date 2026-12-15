@@ -148,21 +148,7 @@ detect_package_manager() {
     echo "none"
 }
 
-select_package_manager() {
-    local tool_name=$1
-    if command -v pnpm >/dev/null 2>&1; then
-        echo "pnpm"
-    else
-        echo "npm"
-    fi
-}
 
-ensure_nodejs_links() {
-    if [ -d "$PREFIX/opt/nodejs-lts/bin" ]; then
-        local node_opt_bin="$PREFIX/opt/nodejs-lts/bin"
-        execute "ln -sf '$node_opt_bin/node' '$TERMUX_BIN/node' && ln -sf '$node_opt_bin/npm' '$TERMUX_BIN/npm'" "Verifying Node.js links"
-    fi
-}
 
 check_termux() {
     if [ -z "$TERMUX_VERSION" ] && [ ! -d "/data/data/com.termux" ]; then

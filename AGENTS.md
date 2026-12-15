@@ -16,7 +16,7 @@ pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint �
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
 (cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 16 scripts, 195 assertions
+bash tests/run.sh                                # Engine tests: 16 scripts, 208 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
 
@@ -397,7 +397,7 @@ Verified on 8x: `http server listening (15 plugins …)`, `[telegram] starting p
 
 Two operational lessons from the same incident:
 
-- **`prepare_for_install` runs `pm2 kill`**, so *every* PM2 service stops — Hermes included — and only the tool being installed is restarted. After any OpenClaw update, restart Hermes explicitly and re-run `pm2 save`, or the boot dump will not contain it.
+- **The legacy `prepare_for_install` ran `pm2 kill`** (removed in the refactor; the specs never kill PM2), so an older engine's update stopped *every* PM2 service — Hermes included — and restarted only the tool being installed. After any update, verify the other services and re-run `pm2 save`, or the boot dump will not contain them.
 - **`openclaw --version` is the install check** (`health_check` now uses it). `command -v openclaw` passes with the package deleted, because the pnpm shim survives.
 
 Related (y6, same day): a config stamped by a *newer* build refuses to start on an older one — `meta.lastTouchedVersion: 2026.9.8` while running 2026.9.3, message "config was last written by a newer OpenClaw". Correct the stamp to the installed version or install the version the data belongs to; never "upgrade" to satisfy a downgrade.
