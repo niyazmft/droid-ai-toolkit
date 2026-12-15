@@ -44,12 +44,18 @@ t_eq "step_pm2_stop" \
 t_eq "step_nanobot_prepare" \
     "$(jq -r '.steps[] | select(.id == "prepare") | .run' "$REPO_ROOT/actions/nanobot/install.json")" \
     "nanobot.install has a reinstall prepare step"
-t_eq "\$TOOLKIT_DIR/paperclip_manual_install.sh" \
-    "$(jq -r '.steps[] | select(.run == "step_run_script") | .args.script' "$paperclip")" \
+t_eq "step_paperclip_install" "$(jq -r '.steps[0].run' "$paperclip")" \
+    "Paperclip's install step is the backup-aware primitive"
+
+# The step resolves the standalone installer from the checkout first.
+# shellcheck source=/dev/null
+. "$REPO_ROOT/lib/tools/paperclip.sh"
+mkdir -p "$TMP/checkout" "$TMP/home"
+printf '#!/bin/sh\n' >"$TMP/checkout/paperclip_manual_install.sh"
+chmod +x "$TMP/checkout/paperclip_manual_install.sh"
+t_eq "$TMP/checkout/paperclip_manual_install.sh" \
+    "$(TOOLKIT_DIR="$TMP/checkout" HOME="$TMP/home" _paperclip_resolve_script)" \
     "Paperclip's installer resolves against the checkout"
-# shellcheck disable=SC2016  # the literal $HOME path is what must not appear
-t_not_contains "$(cat "$paperclip")" '$HOME/paperclip_manual_install.sh' \
-    "Paperclip no longer looks in \$HOME"
 
 # The resolver itself: a toolkit-relative script must run from the checkout.
 # shellcheck source=/dev/null

@@ -2,19 +2,18 @@
   "schema": 1,
   "id": "paperclip.install",
   "title": "Paperclip",
-  "summary": "Multi-agent workspace (EXPERIMENTAL, ~2 GB RAM). Needs PostgreSQL running; delegates to paperclip_manual_install.sh.",
+  "summary": "Multi-agent workspace (EXPERIMENTAL, ~2 GB RAM). Installs or updates via paperclip_manual_install.sh; the installer starts PostgreSQL. An update backs up and restores the user's configs.",
   "category": "workflows",
   "requires": {
     "arch": ["aarch64", "x86_64"],
     "min_mem_mb": 1800,
-    "min_disk_mb": 4000,
-    "predicates": ["postgres_running"]
+    "min_disk_mb": 4000
   },
   "steps": [
-    { "id": "install", "title": "Run paperclip_manual_install.sh", "run": "step_run_script",
-      "args": { "script": "$TOOLKIT_DIR/paperclip_manual_install.sh", "timeout_s": 3600 },
+    { "id": "install", "title": "Install or update Paperclip", "run": "step_paperclip_install",
       "retry_on_sigkill": 1 },
     { "id": "verify", "title": "Verify server bundle", "run": "step_verify_path",
-      "args": { "path": "$HOME/paperclip/server/dist" } }
+      "args": { "path": "$HOME/paperclip/server/dist" } },
+    { "id": "online", "title": "Verify PM2 process", "run": "step_paperclip_verify" }
   ]
 }

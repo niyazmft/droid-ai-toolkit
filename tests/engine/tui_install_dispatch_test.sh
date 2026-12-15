@@ -26,6 +26,8 @@ t_begin "engine: TUI install dispatch"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/lib/tools/hermes.sh"
 # shellcheck source=/dev/null
+. "$REPO_ROOT/lib/tools/paperclip.sh"
+# shellcheck source=/dev/null
 . "$REPO_ROOT/lib/steps/tool_project.sh"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/lib/steps/nanobot.sh"
@@ -96,6 +98,18 @@ t_contains "$out" "ACTION:openclaw.install --fresh" "a fresh OpenClaw install ru
 out=$(CHOICE=ZULIP install_hermes)
 t_contains "$out" "HERMES-ZULIP" "the Hermes menu opens the Hermes Zulip sub-menu"
 t_not_contains "$out" "ACTION:" "the sub-menu does not start a pip install"
+
+# ---- Paperclip: install/update use --force; repair is separate ---------------------
+PHOME=$(mktemp -d)
+out=$(HOME="$PHOME" install_paperclip)
+t_contains "$out" "ACTION:paperclip.install --fresh --force" "a fresh Paperclip install runs the spec"
+mkdir -p "$PHOME/paperclip/server/dist"
+: >"$PHOME/paperclip/server/dist/index.js"
+out=$(HOME="$PHOME" CHOICE=REPAIR install_paperclip)
+t_contains "$out" "ACTION:paperclip.repair --fresh" "Paperclip Repair runs the repair spec"
+out=$(HOME="$PHOME" CHOICE=UPDATE install_paperclip)
+t_contains "$out" "ACTION:paperclip.install --fresh --force --arg mode=update" "Paperclip Update passes the update mode"
+rm -rf "$PHOME"
 
 # ---- Nanobot: reinstall is a mode, not a second action -----------------------------
 # A PATH without a nanobot binary is the "fresh" case.
