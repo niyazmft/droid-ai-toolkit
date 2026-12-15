@@ -64,7 +64,7 @@ step_n8n_lan() {
     fi
     if [ -n "${RUNNER_RESULT:-}" ]; then
         jq -n --arg url "https://${ip}:8443" --arg pass "$pass" \
-            '{url:$url} + (if $pass != "" then {setup_password:$pass} else {} end)' \
+            '{n8n_setup:true, url:$url} + (if $pass != "" then {setup_password:$pass} else {} end)' \
             >"$RUNNER_RESULT" 2>/dev/null || true
     fi
     return 0

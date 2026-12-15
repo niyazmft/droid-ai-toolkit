@@ -21,6 +21,9 @@
     <string name="home_details">Details</string>
     <string name="home_dismiss">Dismiss</string>
     <string name="home_dismiss_the_failure">Dismiss the failure</string>
+    <string name="home_n8n_ready">n8n is ready</string>
+    <string name="home_setup_password">Setup password: %1$s</string>
+    <string name="home_copy">Copy</string>
     <string name="home_droid_ai">Droid AI</string>
     <string name="home_droid_ai_runs_your_ai_tools">Droid AI runs your AI tools inside Termux, a small Linux environment for Android. Think of Termux as the engine and this app as its dashboard.</string>
     <string name="home_install">Install</string>

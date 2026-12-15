@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -224,7 +226,12 @@ internal fun Home(
                 onRefresh = { vm.refresh() },
             )
 
-            PinnedBanners(state = s, onDetails = { showFailureDetails = true }, onDismiss = { vm.dismissFailure() })
+            PinnedBanners(
+                state = s,
+                onDetails = { showFailureDetails = true },
+                onDismiss = { vm.dismissFailure() },
+                onDismissSetup = { vm.dismissSetup() },
+            )
 
             Box(Modifier.weight(1f)) {
                 when {
@@ -409,6 +416,7 @@ private fun PinnedBanners(
     state: HomeState,
     onDetails: () -> Unit,
     onDismiss: () -> Unit,
+    onDismissSetup: () -> Unit,
 ) {
     if (state.running) {
         Box(Modifier.padding(horizontal = 16.dp)) {
@@ -457,6 +465,77 @@ private fun PinnedBanners(
                             .clickable(onClickLabel = stringResource(R.string.home_dismiss_the_failure)) {
                                 onDismiss()
                             }.padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+            }
+        }
+    }
+
+    state.setup?.let { setup ->
+        SetupBanner(setup = setup, onDismiss = onDismissSetup)
+    }
+}
+
+/**
+ * n8n's LAN address and one-time setup password, pinned after the LAN step succeeds.
+ *
+ * The password exists only until the owner account is created, and the engine can print it
+ * only to a log file the app cannot read — this banner is the app's copy. Copy puts the
+ * URL and password on the clipboard together, because the first visit asks for both.
+ */
+@Composable
+private fun SetupBanner(
+    setup: Protocol.SetupInfo,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.home_n8n_ready),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(if (copied) R.string.home_copied else R.string.home_copy),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier =
+                        Modifier
+                            .clickable {
+                                clipboard.setText(
+                                    AnnotatedString(
+                                        buildString {
+                                            append(setup.url)
+                                            setup.password?.let {
+                                                append('\n')
+                                                append(it)
+                                            }
+                                        },
+                                    ),
+                                )
+                                copied = true
+                            }.padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+                Text(
+                    stringResource(R.string.home_dismiss),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .clickable(onClick = onDismiss)
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+            }
+            Text(setup.url, style = UiType.meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            setup.password?.let {
+                Text(
+                    stringResource(R.string.home_setup_password, it),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
                 )
             }
         }

@@ -139,6 +139,31 @@ class ProtocolTest {
     }
 
     @Test
+    fun `an n8n setup payload carries the url and optional password`() {
+        val stdout =
+            """{"t":"data","kind":"lan","payload":{"n8n_setup":true,"url":"https://192.0.2.1:8443","setup_password":"abc123"}}"""
+        val setup = Protocol.parse(stdout).setup
+        assertEquals("https://192.0.2.1:8443", setup?.url)
+        assertEquals("abc123", setup?.password)
+    }
+
+    @Test
+    fun `an n8n setup payload without a password is still a setup`() {
+        val stdout =
+            """{"t":"data","kind":"lan","payload":{"n8n_setup":true,"url":"https://192.0.2.1:8443"}}"""
+        val setup = Protocol.parse(stdout).setup
+        assertEquals("https://192.0.2.1:8443", setup?.url)
+        assertNull(setup?.password)
+    }
+
+    @Test
+    fun `other data payloads are not mistaken for n8n setup`() {
+        val stdout =
+            """{"t":"data","kind":"snapshot","payload":{"device":{"model":"x"},"services":[]}}"""
+        assertNull(Protocol.parse(stdout).setup)
+    }
+
+    @Test
     fun `non-json lines are dropped rather than guessed at`() {
         val stdout = "not json\n{\"t\":\"end\",\"code\":0}\nalso not json"
         assertEquals(1, Protocol.events(stdout).size)

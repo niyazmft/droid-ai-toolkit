@@ -65,6 +65,8 @@ data class HomeState(
     val capacity: Protocol.Action? = null,
     /** Packages other than this app that can run commands in Termux. */
     val foreign: List<String> = emptyList(),
+    /** n8n's LAN URL and one-time setup password, from the last successful LAN step. */
+    val setup: Protocol.SetupInfo? = null,
 )
 
 /**
@@ -207,6 +209,11 @@ class HomeViewModel(
         persistFailure(null)
     }
 
+    /** Clear the n8n setup banner once the owner account exists or the user is done with it. */
+    fun dismissSetup() {
+        _state.update { it.copy(setup = null) }
+    }
+
     /**
      * A service row action (`service.stop`, `service.restart`, `service.resurrect`).
      *
@@ -284,7 +291,8 @@ class HomeViewModel(
         // is not: Refresh is a USER run too, and tapping it to ask "is it fixed now?" must not
         // delete the sentence that says what was broken.
         if (args.getOrNull(1) == "run") {
-            _state.update { it.copy(failure = null) }
+            // A new action replaces the previous verdict and the previous setup hint.
+            _state.update { it.copy(failure = null, setup = null) }
             persistFailure(null)
         }
         when (Runner.send(app, args, Origin.USER, label)) {
@@ -303,7 +311,9 @@ class HomeViewModel(
         // The supervisor polls through the same transport; its result must not overwrite the
         // record of what the user actually just did.
         if (fromUser) {
-            _state.update { it.copy(raw = result.stdout, steps = parsed.steps) }
+            _state.update {
+                it.copy(raw = result.stdout, steps = parsed.steps, setup = parsed.setup ?: it.setup)
+            }
             persistSteps(parsed.steps)
         }
 

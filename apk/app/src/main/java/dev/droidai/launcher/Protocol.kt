@@ -196,6 +196,15 @@ object Protocol {
          */
         val reclaimed: Pair<Int, Int>? by lazy { reclaimedOf(events) }
 
+        /**
+         * n8n's LAN URL and one-time setup password, when this run produced them.
+         *
+         * `step_n8n_lan` emits this as a `data` payload. Without it the password that the
+         * engine printed lived only in a log file the app cannot read, so the app could
+         * install n8n but not tell the user how to open it.
+         */
+        val setup: SetupInfo? by lazy { setupOf(events) }
+
         /** A failure in two parts: a sentence to act on, and the evidence. */
         fun failure(
             exitCode: Int,
@@ -225,6 +234,20 @@ object Protocol {
             .mapNotNull { it.optJSONObject("payload") }
             .firstOrNull { it.has("reclaimed_mb") }
             ?.let { p -> p.optInt("reclaimed_mb") to p.optInt("shims") }
+
+    private fun setupOf(evs: List<JSONObject>): SetupInfo? =
+        evs
+            .filter { it.optString("t") == "data" }
+            .mapNotNull { it.optJSONObject("payload") }
+            .firstOrNull { it.optBoolean("n8n_setup") }
+            ?.let { p ->
+                val url = p.optString("url")
+                if (url.isBlank()) {
+                    null
+                } else {
+                    SetupInfo(url, p.optString("setup_password").takeIf { it.isNotBlank() })
+                }
+            }
 
     private fun snapshotOf(evs: List<JSONObject>): Snapshot? {
         val payload =
@@ -413,6 +436,16 @@ object Protocol {
     data class Failure(
         val headline: String,
         val details: List<String> = emptyList(),
+    )
+
+    /**
+     * Where n8n is reachable, and the one-time password while no owner account exists.
+     *
+     * [password] is null once an owner exists; the engine then leaves the setup gate off.
+     */
+    data class SetupInfo(
+        val url: String,
+        val password: String? = null,
     )
 
     /** Phrases for the preconditions the catalog can name, in the app's voice. */
