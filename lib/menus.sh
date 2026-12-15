@@ -136,19 +136,19 @@ menu_uninstall() {
             OPENCLAW)
                 confirm_destructive "This will remove the OpenClaw global package and background services." && { uninstall_openclaw; whiptail_msg "OpenClaw removed."; } ;;
             N8N)
-                confirm_destructive "This will remove n8n and its watchdog." && { uninstall_n8n; whiptail_msg "n8n removed."; } ;;
+                confirm_destructive "This will remove n8n, its TLS proxy and its data." && { tui_run_action n8n.uninstall --yes && whiptail_msg "n8n removed."; } ;;
             GEMINI)
-                confirm_destructive "This will remove the Gemini CLI global package." && { uninstall_gemini; whiptail_msg "Gemini CLI removed."; } ;;
+                confirm_destructive "This will remove the Gemini CLI global package." && { tui_run_action gemini.uninstall --yes && whiptail_msg "Gemini CLI removed."; } ;;
             HERMES)
-                confirm_destructive "This will remove the Hermes agent installation." && { uninstall_hermes; whiptail_msg "Hermes removed."; } ;;
+                confirm_destructive "This will remove the Hermes agent installation." && { tui_run_action hermes.uninstall --yes && whiptail_msg "Hermes removed."; } ;;
             OLLAMA)
-                confirm_destructive "This will remove Ollama and downloaded models." && { uninstall_ollama; whiptail_msg "Ollama removed."; } ;;
+                confirm_destructive "This will remove the Ollama package. Downloaded models in ~/.ollama are preserved." && { tui_run_action ollama.uninstall --yes && whiptail_msg "Ollama package removed (models preserved)."; } ;;
             PI)
-                confirm_destructive "This will remove the Pi Coding Agent." && { uninstall_pi; whiptail_msg "Pi removed."; } ;;
+                confirm_destructive "This will remove the Pi Coding Agent and its ~/.pi config." && { tui_run_action pi.uninstall --yes && whiptail_msg "Pi removed."; } ;;
             PAPERCLIP)
-                confirm_destructive "Paperclip soft-uninstall preserves source code and database. For deep uninstall (wipe everything), use UNINSTALL -> Wipe Software Stack." && { uninstall_paperclip; whiptail_msg "Paperclip removed (soft)."; } ;;
+                confirm_destructive "Paperclip soft-uninstall preserves source code and database. For deep uninstall (wipe everything), use UNINSTALL -> Wipe Software Stack." && { tui_run_action paperclip.uninstall --yes && whiptail_msg "Paperclip stopped (soft)."; } ;;
             NANOBOT)
-                confirm_destructive "This will remove Nanobot AI." && { uninstall_nanobot; whiptail_msg "Nanobot AI removed."; } ;;
+                confirm_destructive "This will remove Nanobot AI and its ~/.nanobot data." && { tui_run_action nanobot.uninstall --yes && whiptail_msg "Nanobot AI removed."; } ;;
             WIPE)
                 confirm_destructive "This will WIPE ALL applications and data. Core system packages are NOT removed." && { full_cleanup; whiptail_msg "All toolkit software removed."; } ;;
             BACK|*) return ;;

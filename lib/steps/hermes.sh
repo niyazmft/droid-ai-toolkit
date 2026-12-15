@@ -124,6 +124,10 @@ step_hermes_pm2() {
 # Removing the directory without stopping the process first leaves PM2 resurrecting a
 # dead path on every boot.
 step_hermes_uninstall() {
+    # Exact name / bin path: the engine's own argv contains "hermes.uninstall", so a
+    # broad `pkill -f hermes` would kill this run.
+    pkill -9 -x hermes 2>/dev/null || true
+    pkill -9 -f 'bin/hermes' 2>/dev/null || true
     if command -v pm2 >/dev/null 2>&1 && [ -f "$HOME/.pm2/pm2.pid" ]; then
         pm2 delete hermes >/dev/null 2>&1 || true
         pm2 save >/dev/null 2>&1 || true
@@ -134,11 +138,15 @@ step_hermes_uninstall() {
         *) echo "refusing to remove an unexpected path"; return 1 ;;
     esac
 
-    if [ -d "$HOME/.hermes" ]; then
-        rm -rf "$HOME/.hermes" && echo "removed $HOME/.hermes"
+    if [ -d "$HOME/.hermes" ] || [ -e "$HOME/.local/bin/hermes" ]; then
+        rm -rf "$HOME/.hermes" "$HOME/.local/bin/hermes" \
+            && echo "removed ~/.hermes and ~/.local/bin/hermes"
     else
         echo "already absent: $HOME/.hermes"
     fi
+    # The PATH export outlives the directory; the TUI has always cleaned it, and a
+    # stale line in ~/.bashrc is a broken tool on every new shell.
+    _remove_hermes_bashrc_path 2>/dev/null || true
 
     # Same reason as step_uninstall_tool: a stale "install: ok" checkpoint would skip the
     # reinstall and fail at verify.

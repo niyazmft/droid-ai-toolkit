@@ -125,4 +125,22 @@ install_paperclip() {
     return $pc_exit
 }
 
+# _paperclip_stop -- stop the service/process and drop the PM2 entry.
+# PostgreSQL is shared and is deliberately not touched.
+_paperclip_stop() {
+    execute "sv down '$PAPERCLIP_SERVICE_DIR' 2>/dev/null || true" "Stopping Paperclip service"
+    pkill -9 -f "node.*server/dist/index.js" 2>/dev/null || true
+    if command -v pm2 >/dev/null 2>&1; then
+        pm2 delete paperclip >/dev/null 2>&1 || true
+        pm2 save >/dev/null 2>&1 || true
+    fi
+}
+
+# _paperclip_uninstall_soft -- the app's one-click remove: keep source and database.
+_paperclip_uninstall_soft() {
+    _paperclip_stop
+    echo "Paperclip stopped. Source ($HOME/paperclip) and the database are preserved."
+    return 0
+}
+
 # --- 11. SERVICE MANAGEMENT ---

@@ -78,3 +78,20 @@ install_nanobot() {
 
     wait_to_continue
 }
+
+# _nanobot_uninstall -- stop the process, uninstall the pip package, remove its data.
+#
+# The engine's own argv contains "nanobot.uninstall"; use the exact process name and
+# the bin path rather than a broad `pkill -f nanobot`, which would kill this run.
+_nanobot_uninstall() {
+    pkill -9 -x nanobot 2>/dev/null || true
+    pkill -9 -f 'bin/nanobot' 2>/dev/null || true
+    local pipc
+    pipc=$(command -v pip3 || command -v pip || true)
+    if [ -n "$pipc" ]; then
+        "$pipc" uninstall -y nanobot-ai >/dev/null 2>&1 || true
+    fi
+    rm -rf "$HOME/.nanobot" 2>/dev/null || true
+    echo "Nanobot AI removed."
+    return 0
+}

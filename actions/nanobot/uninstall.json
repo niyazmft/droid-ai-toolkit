@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "nanobot.uninstall",
+  "title": "Remove Nanobot",
+  "summary": "Stop Nanobot, uninstall the pip package, and remove ~/.nanobot.",
+  "category": "agents",
+  "destructive": true,
+  "requires": {},
+  "steps": [
+    { "id": "uninstall", "title": "Stop and remove", "run": "step_nanobot_uninstall" }
+  ]
+}

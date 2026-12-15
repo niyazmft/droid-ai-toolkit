@@ -89,8 +89,12 @@ tui_render() {
 # tui_run_action <id> [extra args...] -- run one action and render it.
 tui_run_action() {
     local id="$1"; shift
-    local toolkit="${TOOLKIT_DIR:-$PWD}"
+    local toolkit="${TOOLKIT_DIR:-$PWD}" rc
     ( cd "$toolkit" && bash ./install.sh --api run "$id" "$@" 2>&1 ) | tui_render
+    # The pipeline's status is the renderer's; the engine's is PIPESTATUS[0]. A menu
+    # that says "removed" after a failed run is worse than no message at all.
+    rc=${PIPESTATUS[0]}
+    return "$rc"
 }
 
 # tui_catalog_menu -- pick an action from the catalog and run it.

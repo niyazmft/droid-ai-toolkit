@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "pi.uninstall",
   "title": "Remove Pi coding agent",
-  "summary": "Stop nothing, delete tools/pi and its shims",
+  "summary": "Delete tools/pi, its shims and checkpoints, and remove ~/.pi",
   "category": "agents",
   "destructive": true,
   "requires": {},
@@ -13,6 +13,14 @@
       "run": "step_uninstall_tool",
       "args": {
         "tool": "pi"
+      }
+    },
+    {
+      "id": "config",
+      "title": "Remove Pi config",
+      "run": "step_remove_dir",
+      "args": {
+        "path": "$HOME/.pi"
       }
     }
   ]

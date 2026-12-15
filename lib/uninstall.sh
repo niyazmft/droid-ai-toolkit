@@ -91,15 +91,7 @@ full_cleanup() {
 
 uninstall_ollama() {
     echo -e "${YELLOW}Cleaning up Ollama...${NC}"
-    command -v pm2 >/dev/null 2>&1 && pm2 delete ollama >> "$LOG_FILE" 2>&1 || true
-    pkill -9 -f "ollama" 2>/dev/null || true
-    if dpkg -s ollama >/dev/null 2>&1; then
-        execute "pkg uninstall -y ollama" "Uninstalling Ollama package"
-    else
-        echo -e "${YELLOW}Ollama package not installed via pkg — skipping pkg removal.${NC}"
-        command -v ollama >/dev/null 2>&1 && echo -e "${RED}Ollama binary still found in PATH. It may have been installed outside pkg — remove it manually.${NC}" || true
-    fi
-    echo -e "${BLUE}Note:${NC} Downloaded models in ~/.ollama are preserved. Remove manually if desired."
+    _ollama_uninstall
 }
 
 uninstall_hermes() {
@@ -119,13 +111,7 @@ uninstall_hermes() {
 
 uninstall_nanobot() {
     echo -e "${YELLOW}Cleaning up Nanobot AI...${NC}"
-    pkill -9 -f "nanobot" 2>/dev/null || true
-    local pm=$(command -v pip3 || command -v pip || true)
-    if [ -n "$pm" ]; then
-        "$pm" uninstall -y nanobot-ai 2>/dev/null || true
-    fi
-    rm -rf "$HOME/.nanobot" 2>/dev/null || true
-    echo -e "${YELLOW}Nanobot AI removed.${NC}"
+    _nanobot_uninstall
 }
 
 uninstall_pi() {
@@ -147,12 +133,8 @@ uninstall_pi() {
 uninstall_paperclip() {
     local force_deep=$1
     echo -e "${YELLOW}Cleaning up Paperclip...${NC}"
-    # Stop processes
-    execute "sv down '$PAPERCLIP_SERVICE_DIR' 2>/dev/null || true" "Stopping Paperclip service"
-    pkill -9 -f "node.*server/dist/index.js" 2>/dev/null || true
-    command -v pm2 >/dev/null 2>&1 && pm2 delete paperclip >> "$LOG_FILE" 2>&1 || true
-    # Note: PostgreSQL is a shared system service — we do NOT stop it.
-    # Other tools or user data may depend on it.
+    # Stop processes. PostgreSQL is a shared system service — we do NOT stop it.
+    _paperclip_stop
 
     # Warn if a stale ghost postgres process is present (no postmaster.pid but port held).
     # This won't block uninstall, but the install script will clean it on next install.
