@@ -126,4 +126,17 @@ t_eq "step_paperclip_repair" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/paperclip/repair.json")" \
     "paperclip.repair uses the repair step"
 
+# The standalone installer runs from the app/TUI: it must never kill the shared PM2
+# daemon (Hermes is PM2-managed), nor n8n.
+if grep -q 'pkill -f "pm2"' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 1 0 "the installer never kills the shared PM2 daemon"
+else
+    t_eq 0 0 "the installer never kills the shared PM2 daemon"
+fi
+if grep -q 'pkill -f "node\.\*n8n"' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 1 0 "the installer never kills unrelated n8n processes"
+else
+    t_eq 0 0 "the installer never kills unrelated n8n processes"
+fi
+
 t_exit

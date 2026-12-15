@@ -118,10 +118,16 @@ pass "Patches applied"
 # ══════════════════════════════════════════════════════════════
 info "Step 5: Installing dependencies..."
 # Free memory before pnpm install to prevent Android LMK kill
-info "Freeing memory before install..."
-pkill -f "pm2" 2>/dev/null || true
-pkill -f "node.*n8n" 2>/dev/null || true
-sleep 1
+info "Preparing for install..."
+# Do NOT kill pm2 or unrelated node processes. PM2 is shared: killing the daemon
+# stops Hermes (and any OpenClaw/n8n still running), which is the exact failure the
+# toolkit's own install path was fixed to avoid. Memory is the caller's job; the
+# build is capped at 1024 MB below. Remove only a stale Paperclip entry, never the
+# daemon.
+if command -v pm2 >/dev/null 2>&1; then
+    pm2 delete paperclip >/dev/null 2>&1 || true
+fi
+sync 2>/dev/null || true
 PNPM_STORE=$(pnpm store path 2>/dev/null || echo "")
 if [ -z "$PNPM_STORE" ] || [ ! -d "$PNPM_STORE" ] || [ "$(find "$PNPM_STORE" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" -lt 10 ]; then
     PNPM_INSTALL_FLAGS="--no-frozen-lockfile --ignore-scripts --production"
