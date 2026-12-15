@@ -219,6 +219,7 @@ private fun actionLabel(
 ): String =
     when {
         action.destructive -> "Remove…"
+        action.id.endsWith(".repair") -> "Repair"
         // The primary Hermes action installs when absent and repairs when present.
         // Its update sibling must keep the normal "Update" label, so match the id.
         action.id == "hermes.install" && installed -> "Repair"

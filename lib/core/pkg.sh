@@ -75,8 +75,19 @@ safe_timeout() {
 # Intelligence Helpers
 is_installed() {
     local tool_name=$1
-    local pm=$(detect_package_manager "$tool_name")
+    local pm
+    pm=$(detect_package_manager "$tool_name")
     [[ "$pm" != "none" ]] && return 0
+    # The app installs one project per tool (tools/<tool>). The TUI must see those too,
+    # or a tool installed from the app looks absent in the menu. Scoped package names
+    # are matched by their last component (gemini-cli -> @google/gemini-cli).
+    local d p
+    for d in "$HOME"/.local/share/pnpm/tools/*; do
+        [ -e "$d/node_modules/$tool_name" ] && return 0
+        for p in "$d"/node_modules/*/"$tool_name"; do
+            [ -e "$p" ] && return 0
+        done
+    done
     return 1
 }
 

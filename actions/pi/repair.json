@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "pi.repair",
+  "title": "Repair Pi context",
+  "summary": "Regenerate the Termux context file the Pi agent reads (~/.pi/agent/AGENTS.md).",
+  "category": "agents",
+  "requires": {
+    "arch": ["aarch64", "armv8l", "x86_64"]
+  },
+  "steps": [
+    { "id": "context", "title": "Write Termux context", "run": "step_pi_agents_md",
+      "idempotent": true }
+  ]
+}

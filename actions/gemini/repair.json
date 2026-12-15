@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "gemini.repair",
+  "title": "Repair Gemini CLI patch",
+  "summary": "Re-apply the Android rename patch to the installed Gemini CLI.",
+  "category": "utilities",
+  "requires": {
+    "arch": ["aarch64", "armv8l", "x86_64"]
+  },
+  "steps": [
+    { "id": "patch", "title": "Apply Android patch", "run": "step_gemini_patch",
+      "idempotent": true }
+  ]
+}

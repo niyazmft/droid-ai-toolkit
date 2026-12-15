@@ -29,6 +29,12 @@ t_eq "step_hermes_install" "$(jq -r '.steps[0].run' "$hermes_install")" \
     "the primary Hermes action dispatches install/repair"
 t_eq "step_hermes_update" "$(jq -r '.steps[0].run' "$hermes_update")" \
     "the Hermes update action runs the shared update body"
+t_eq "step_pi_agents_md" \
+    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/pi/repair.json")" \
+    "pi.repair rewrites the Termux context"
+t_eq "step_gemini_patch" \
+    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/gemini/repair.json")" \
+    "gemini.repair re-applies the Android patch"
 t_eq "\$TOOLKIT_DIR/paperclip_manual_install.sh" \
     "$(jq -r '.steps[] | select(.run == "step_run_script") | .args.script' "$paperclip")" \
     "Paperclip's installer resolves against the checkout"
