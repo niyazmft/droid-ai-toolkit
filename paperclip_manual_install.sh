@@ -14,18 +14,13 @@ PREFIX=${PREFIX:-"/data/data/com.termux/files/usr"}
 set -euo pipefail
 cd "$HOME" || exit 1
 
-# --- Get latest release tag ---
-LATEST_TAG=""
-if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    echo -e "\033[0;34m[INFO]\033[0m Fetching latest release tag from GitHub..."
-    LATEST_TAG=$(curl -s "https://api.github.com/repos/niyazmft/droid-ai-toolkit/releases/latest" | jq -r .tag_name)
-    if [ -n "$LATEST_TAG" ]; then
-        echo -e "\033[0;32m[PASS]\033[0m Using latest release tag: $LATEST_TAG"
-    else
-        echo -e "\033[0;33m[WARN]\033[0m Could not fetch latest release tag. Falling back to hardcoded v1.15.3."
-    fi
-fi
-TOOLKIT_VERSION=${LATEST_TAG:-"v1.15.3"} # Fallback to last known good version
+# The Paperclip v0.3.1 dist tarballs are release assets, not part of the APK
+# release. The newest toolkit release (v1.18.0) carries only the APK, so asking
+# for the latest release downloads a 404. v1.12.1 is the last release with the pair
+# this script expects. Update this tag only when a newer release carries them.
+#   paperclip-dist-v0.3.1.tar.gz
+#   paperclip-ui-dist-v0.3.1.tar.gz
+TOOLKIT_VERSION="v1.12.1"
 
 PASS=0; FAIL=0
 pass() { echo -e "\033[0;32m[PASS]\033[0m $1"; PASS=$((PASS+1)); }
@@ -260,8 +255,14 @@ if [ -f "$HOME/assets/paperclip-dist-${DIST_VERSION}.tar.gz" ] && [ -f "$HOME/as
     echo -e "\033[1;36m  Paperclip prebuilt assets found\033[0m"
     echo -e "  1) Use local assets from ~/assets/"
     echo -e "  2) Download from GitHub releases"
-    echo -ne "\033[1;33m>> Select option [1-2]: \033[0m"
-    read -r ASSET_CHOICE
+    if [ -t 0 ]; then
+        echo -ne "\033[1;33m>> Select option [1-2]: \033[0m"
+        read -r ASSET_CHOICE
+    else
+        # API path: stdin is /dev/null, and a failing `read` under set -e would
+        # abort. The files are already here, so use them.
+        ASSET_CHOICE="1"
+    fi
     case "$ASSET_CHOICE" in
         2) ASSET_SOURCE="github"; info "Will download from GitHub releases" ;;
         *) ASSET_SOURCE="local"; info "Will use local ~/assets/" ;;

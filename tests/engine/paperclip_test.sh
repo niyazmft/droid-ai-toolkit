@@ -139,4 +139,13 @@ else
     t_eq 0 0 "the installer never kills unrelated n8n processes"
 fi
 
+# The assets are not on the newest (APK-only) release; the tag must be pinned.
+if grep -q 'releases/latest' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 1 0 "the installer does not ask the latest release for the Paperclip assets"
+else
+    t_eq 0 0 "the installer does not ask the latest release for the Paperclip assets"
+fi
+t_contains "$(grep -m1 '^TOOLKIT_VERSION=' "$REPO_ROOT/paperclip_manual_install.sh")" 'v1.12.1' \
+    "the installer pins the release carrying the Paperclip assets"
+
 t_exit
