@@ -24,6 +24,8 @@ t_begin "engine: TUI install dispatch"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/lib/tools/nanobot.sh"
 # shellcheck source=/dev/null
+. "$REPO_ROOT/lib/tools/hermes.sh"
+# shellcheck source=/dev/null
 . "$REPO_ROOT/lib/steps/tool_project.sh"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/lib/steps/nanobot.sh"
@@ -36,6 +38,8 @@ tui_run_action() { printf 'ACTION:%s\n' "$*"; }
 compat_line() { printf 'compat'; }
 warn_msg() { :; }
 manage_zulip_plugin() { printf 'ZULIP\n'; }
+manage_hermes_zulip_plugin() { printf 'HERMES-ZULIP\n'; }
+_detect_hermes_state() { printf 'yes'; }
 TESTED_OPENCLAW="2026.9.8"
 YELLOW=""
 NC=""
@@ -87,6 +91,11 @@ t_contains "$out" "ZULIP" "OpenClaw Zulip keeps the plugin menu"
 t_not_contains "$out" "ACTION:" "Zulip does not run an install action"
 out=$(INSTALLED=0 CHOICE=INSTALL install_openclaw)
 t_contains "$out" "ACTION:openclaw.install --fresh" "a fresh OpenClaw install runs openclaw.install"
+
+# ---- Hermes keeps its own Zulip sub-menu -------------------------------------------
+out=$(CHOICE=ZULIP install_hermes)
+t_contains "$out" "HERMES-ZULIP" "the Hermes menu opens the Hermes Zulip sub-menu"
+t_not_contains "$out" "ACTION:" "the sub-menu does not start a pip install"
 
 # ---- Nanobot: reinstall is a mode, not a second action -----------------------------
 # A PATH without a nanobot binary is the "fresh" case.

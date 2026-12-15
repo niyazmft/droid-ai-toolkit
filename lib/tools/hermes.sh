@@ -735,12 +735,14 @@ install_hermes() {
         choice=$(show_whi_menu "Hermes is already installed  |  Use ↑/↓ and Enter" \
             "UPDATE"     "[U]  Update (preserve data, refresh source)" \
             "REINSTALL"  "[R]  Reinstall (backup & clean slate)" \
+            "ZULIP"      "[Z]  Zulip Plugin" \
             ""           "" \
             "BACK"       "<--  BACK TO AGENTS MENU") || return 0
         case "$choice" in
             "") return 0 ;;
             UPDATE) mode="update" ;;
             REINSTALL) mode="reinstall" ;;
+            ZULIP) manage_hermes_zulip_plugin; return 0 ;;
             BACK|*) return 0 ;;
         esac
     elif [ "$hermes_exists" == "partial" ]; then
@@ -748,12 +750,14 @@ install_hermes() {
         choice=$(show_whi_menu "Hermes appears broken  |  Use ↑/↓ and Enter" \
             "FIX"        "[F]  Fix / Retry Install (keep data)" \
             "REINSTALL"  "[D]  Deep Clean & Reinstall (backup then wipe)" \
+            "ZULIP"      "[Z]  Zulip Plugin" \
             ""           "" \
             "BACK"       "<--  BACK TO AGENTS MENU") || return 0
         case "$choice" in
             "") return 0 ;;
             FIX) mode="fix" ;;
             REINSTALL) mode="reinstall" ;;
+            ZULIP) manage_hermes_zulip_plugin; return 0 ;;
             BACK|*) return 0 ;;
         esac
     else

@@ -16,7 +16,7 @@ pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint �
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
 (cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 16 scripts, 214 assertions
+bash tests/run.sh                                # Engine tests: 17 scripts, 223 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
 
@@ -433,6 +433,19 @@ A dedicated sub-menu **[Z] Zulip Plugin** under AGENTS → OpenClaw provides:
 - **[X] Uninstall** — `openclaw plugins uninstall zulip`
 
 > ⚠️ **Node 24 Compatibility:** The Zulip plugin may fail on Node 24 with an `ERR_REQUIRE_ESM_RACE_CONDITION` due to a worker-thread module loader race in OpenClaw's plugin SDK. This affects both pnpm and npm installs. The only guaranteed fixes are: (1) wait for an OpenClaw upstream patch, or (2) skip Zulip by setting `plugins.allow` in `openclaw.json`.
+
+**Hermes has its own Zulip plugin, and it is not the OpenClaw one.** The OpenClaw
+sub-menu installs `clawhub:@niyazmft/openclaw-zulip`; Hermes's plugin lives at
+`~/.hermes/plugins/zulip` (repo `niyazmft/zulip-hermes-integration`) and ships its own
+`update.sh`/`updater.py` with SHA-256 verification and a verified gateway restart.
+AGENTS → Hermes now has its own `[Z] Zulip Plugin` sub-menu (installed and partial
+states): **Status** (version, gateway platform state, update check), **Update** (runs
+the plugin's updater, which restarts and verifies the gateway), and **Install** (clones
+the repo on a fresh device, then names the `ZULIP_*` variables for `~/.hermes/.env`).
+Do not use the OpenClaw menu to repair Hermes's plugin. A `fatal` Zulip platform with
+`adapter_unavailable` and a stale `updated_at` is usually an adapter that failed once at
+startup (DNS was the cause on 8x, 2026-12-03) and was never retried: restart the gateway
+and check `gateway_state.json`.
 
 ## Pi Agent Contextualization
 
