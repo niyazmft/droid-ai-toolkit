@@ -39,43 +39,14 @@ install_nanobot() {
         confirm_action "Install Nanobot AI" || return 0
     fi
 
-    echo -e "\n${BLUE}${mode^}ing Nanobot AI...${NC}"
-    smart_pkg_install python python-pip
-
-    # Python on Termux does not ship setuptools by default; --no-build-isolation
-    # requires it in the host environment. Install via pip, not apt.
-    pip3 install setuptools wheel --quiet 2>>"$LOG_FILE" || true
-
-    # Ensure jiter is pre-installed on armv8l/armv7l before any Anthropic-dependent package
-    ensure_jiter_armv8l $(command -v pip3 || command -v pip || echo "python3 -m pip")
-
-    if [ "$mode" == "reinstall" ]; then
-        status_msg "Removing old Nanobot AI installation"
-        pip3 uninstall -y nanobot-ai 2>/dev/null || true
-        rm -rf "$HOME/.nanobot" 2>/dev/null || true
-        success_msg
-    fi
-
-    status_msg "Installing nanobot-ai via pip"
-    local mem_limit; mem_limit=$(get_mem_limit)
-    # jiter is already extracted into site-packages above so --no-build-isolation
-    # prevents pip from trying to compile it in its own isolated environment.
-    if ! RUSTFLAGS="-C opt-level=2" CARGO_BUILD_JOBS=1 pip3 install nanobot-ai --no-build-isolation --no-cache-dir >> "$LOG_FILE" 2>&1; then
-        warn_msg "pip install failed for nanobot-ai; see ${LOG_FILE}"
-    fi
-    success_msg
-
-    # Verify
-    if command -v nanobot >/dev/null 2>&1; then
-        echo -e "\n${GREEN}Nanobot AI successfully ${mode}ed!${NC}"
-        health_check "Nanobot" "command -v nanobot" || true
-        echo -e "\n${YELLOW}NEXT STEPS:${NC}"
-        echo -e "1. Run interactively: ${BLUE}nanobot --help${NC}"
-        echo -e "2. Or start background service via ${BLUE}SERVICES${NC} -> ${BLUE}PM2${NC} menu."
+    # One implementation: the spec the app runs. --fresh makes the prepare step and
+    # the pip install run even when a previous checkpoint says they are done; the
+    # reinstall mode is a --arg, not a second action.
+    if [ "$mode" = "reinstall" ]; then
+        tui_run_action nanobot.install --fresh --arg mode=reinstall
     else
-        echo -e "\n${YELLOW}Nanobot AI installation may be incomplete.${NC}"
+        tui_run_action nanobot.install --fresh
     fi
-
     wait_to_continue
 }
 

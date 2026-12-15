@@ -204,6 +204,11 @@ runner_run() {
     RUNNER_RESULT=$(mktemp 2>/dev/null) || RUNNER_RESULT=""
     export RUNNER_RESULT
 
+    # API_PARAMS is always initialised by install.sh, but assign the default plainly:
+    # `${API_PARAMS:-{}}` lets bash append a second `}`, so every step received
+    # `{...}}` and a primitive that parsed it saw invalid JSON (2026-12-15).
+    local params="${API_PARAMS:-}"
+    [ -n "$params" ] || params='{}'
     local step s_id s_title s_run s_when s_optional s_idem s_fp s_retry t0 t1 ms attempt max log_from
     while IFS= read -r step; do
         [ -n "$step" ] || continue
@@ -215,7 +220,7 @@ runner_run() {
         s_idem=$(printf '%s' "$step" | jq -r '.idempotent // false')
         # Parameters are part of what the step does, so they belong in the fingerprint:
         # stopping `openclaw` must not count as having stopped `n8n`.
-        s_fp=$(state_step_fingerprint "$step ${API_PARAMS:-{}}")
+        s_fp=$(state_step_fingerprint "$step $params")
         s_retry=$(printf '%s' "$step" | jq -r '.retry_on_sigkill // 0')
 
         if ! runner_when "$s_when"; then
@@ -255,7 +260,7 @@ runner_run() {
             # failing transaction) consumes the remaining step JSON and the run ends after
             # that step with "done 0". Observed on 8x, 2026-12-14: n8n's optional deps step
             # failed, swallowed install/native/env/lan/verify, and reported success.
-            "$s_run" "$step" "$spec" "${API_PARAMS:-{}}" >> "$log" 2>&1 < /dev/null
+            "$s_run" "$step" "$spec" "$params" >> "$log" 2>&1 < /dev/null
             rc=$?
             t1=$(date +%s)
             ms=$(( (t1 - t0) * 1000 ))

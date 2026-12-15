@@ -41,6 +41,9 @@ t_eq "step_n8n_native" \
 t_eq "step_pm2_stop" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/openclaw/repair.json")" \
     "openclaw.repair stops the gateway first"
+t_eq "step_nanobot_prepare" \
+    "$(jq -r '.steps[] | select(.id == "prepare") | .run' "$REPO_ROOT/actions/nanobot/install.json")" \
+    "nanobot.install has a reinstall prepare step"
 t_eq "\$TOOLKIT_DIR/paperclip_manual_install.sh" \
     "$(jq -r '.steps[] | select(.run == "step_run_script") | .args.script' "$paperclip")" \
     "Paperclip's installer resolves against the checkout"

@@ -23,7 +23,9 @@
 # The spec's args.spec is the default; the TUI's OpenClaw [L]/[V] choices pass
 # --arg version=... and that wins. Kept separate so it can be tested without pnpm.
 _pnpm_requested_version() {
-    printf '%s' "${1:-{}}" | jq -r '.version // empty' 2>/dev/null
+    local params="${1:-}"
+    [ -n "$params" ] || params='{}'
+    printf '%s' "$params" | jq -r '.version // empty' 2>/dev/null
 }
 
 step_pnpm_tool() {
@@ -31,7 +33,8 @@ step_pnpm_tool() {
     tool=$(printf '%s' "$step" | jq -r '.args.tool // empty')
     name=$(printf '%s' "$step" | jq -r '.args.name // empty')
     spec=$(printf '%s' "$step" | jq -r '.args.spec // "latest"')
-    params="${3:-{}}"
+    params="${3:-}"
+    [ -n "$params" ] || params='{}'
     requested=$(_pnpm_requested_version "$params")
     [ -n "$requested" ] && spec="$requested"
 

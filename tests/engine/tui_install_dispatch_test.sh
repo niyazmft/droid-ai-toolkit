@@ -22,7 +22,11 @@ t_begin "engine: TUI install dispatch"
 # shellcheck source=/dev/null
 . "$REPO_ROOT/lib/tools/openclaw.sh"
 # shellcheck source=/dev/null
+. "$REPO_ROOT/lib/tools/nanobot.sh"
+# shellcheck source=/dev/null
 . "$REPO_ROOT/lib/steps/tool_project.sh"
+# shellcheck source=/dev/null
+. "$REPO_ROOT/lib/steps/nanobot.sh"
 
 is_installed() { [ "${INSTALLED:-0}" = "1" ]; }
 confirm_action() { return 0; }
@@ -83,6 +87,26 @@ t_contains "$out" "ZULIP" "OpenClaw Zulip keeps the plugin menu"
 t_not_contains "$out" "ACTION:" "Zulip does not run an install action"
 out=$(INSTALLED=0 CHOICE=INSTALL install_openclaw)
 t_contains "$out" "ACTION:openclaw.install --fresh" "a fresh OpenClaw install runs openclaw.install"
+
+# ---- Nanobot: reinstall is a mode, not a second action -----------------------------
+# A PATH without a nanobot binary is the "fresh" case.
+out=$(PATH=/usr/bin:/bin install_nanobot)
+t_contains "$out" "ACTION:nanobot.install --fresh" "a fresh Nanobot install runs nanobot.install"
+
+TMPBIN=$(mktemp -d)
+printf '#!/bin/sh\nexit 0\n' >"$TMPBIN/nanobot"
+chmod +x "$TMPBIN/nanobot"
+out=$(PATH="$TMPBIN:/usr/bin:/bin" CHOICE=REINSTALL install_nanobot)
+t_contains "$out" "ACTION:nanobot.install --fresh --arg mode=reinstall" "Nanobot Reinstall passes the mode"
+out=$(PATH="$TMPBIN:/usr/bin:/bin" CHOICE=UPDATE install_nanobot)
+t_contains "$out" "ACTION:nanobot.install --fresh" "Nanobot Update keeps the package"
+rm -rf "$TMPBIN"
+
+_nanobot_uninstall() { printf 'UNINSTALL\n'; }
+out=$(step_nanobot_prepare '{}' '{}' '{}')
+t_not_contains "$out" "UNINSTALL" "a normal install does not remove Nanobot"
+out=$(step_nanobot_prepare '{}' '{}' '{"mode":"reinstall"}')
+t_contains "$out" "UNINSTALL" "reinstall mode removes Nanobot first"
 
 # ---- --arg version reaches step_pnpm_tool -----------------------------------------
 t_eq "2026.6.30" "$(_pnpm_requested_version '{"version":"2026.6.30"}')" \

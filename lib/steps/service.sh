@@ -50,7 +50,8 @@ step_pm2_resurrect() {
 # spec: one action can then act on whichever service the app is showing, instead of
 # needing a spec per service.
 step_pm2_service() {
-    local step="$1" params="${3:-{}}" action name
+    local step="$1" params="${3:-}" action name
+    [ -n "$params" ] || params='{}'
     action=$(printf '%s' "$step" | jq -r '.args.action // empty')
     name=$(printf '%s' "$params" | jq -r '.service // empty')
 
