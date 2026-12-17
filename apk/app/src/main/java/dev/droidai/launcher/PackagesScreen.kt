@@ -226,6 +226,9 @@ private fun actionLabel(
         // The primary Hermes action installs when absent and repairs when present.
         // Its update sibling must keep the normal "Update" label, so match the id.
         action.id == "hermes.install" && installed -> "Repair"
+        // Paperclip is supported at one pinned release (v0.3.1, the free edition);
+        // running it again is a reinstall of that release, not an update.
+        action.id == "paperclip.install" && installed -> "Reinstall"
         action.id.endsWith(".install") && installed -> "Update"
         else -> "Install"
     }

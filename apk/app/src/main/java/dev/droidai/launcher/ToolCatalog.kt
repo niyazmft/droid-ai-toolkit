@@ -24,7 +24,7 @@ internal object ToolCatalog {
             CatalogEntry("ollama", "Ollama", "utilities"),
             CatalogEntry("gemini", "Gemini CLI", "utilities"),
             CatalogEntry("n8n", "n8n", "workflows"),
-            CatalogEntry("paperclip", "Paperclip", "workflows"),
+            CatalogEntry("paperclip", "Paperclip v0.3.1", "workflows"),
         )
 
     private val blurbs =
@@ -36,7 +36,7 @@ internal object ToolCatalog {
             "ollama" to "Runs AI models locally on this device.",
             "gemini" to "Google's Gemini command-line assistant.",
             "n8n" to "Automate things with workflows, like a self-hosted Zapier.",
-            "paperclip" to "A workflow canvas with a web interface.",
+            "paperclip" to "A free, self-hosted multi-agent workspace with a web interface (v0.3.1).",
         )
 
     /** The full name used on the Tools card. */
@@ -54,6 +54,7 @@ internal object ToolCatalog {
             "hermes" -> "Hermes"
             "pi" -> "Pi"
             "gemini" -> "Gemini"
+            "paperclip" -> "Paperclip"
             else -> title(key)
         }
 

@@ -11,7 +11,7 @@ install_paperclip() {
         local choice
         choice=$(show_whi_menu "Paperclip is already installed  |  Use ↑/↓ and Enter" \
             "REPAIR"  "[R]  Repair (restart & re-apply patches)" \
-            "UPDATE"  "[U]  Update (preserve configs, re-install)" \
+            "UPDATE"  "[U]  Reinstall v0.3.1 (preserve configs)" \
             ""        "" \
             "BACK"    "<--  BACK TO WORKFLOWS MENU") || return 0
         case "$choice" in
@@ -21,7 +21,7 @@ install_paperclip() {
             BACK|*) return 0 ;;
         esac
     else
-        confirm_action "Install Paperclip (EXPERIMENTAL, ~2GB RAM required)" || return 0
+        confirm_action "Install Paperclip v0.3.1 (free, self-hosted; ~2GB RAM required)" || return 0
     fi
 
     # The specs own the work and never run pm2 kill, so OpenClaw, Hermes and n8n keep

@@ -58,7 +58,7 @@ menu_workflows() {
         local choice
         choice=$(show_whi_menu "Workflows & Automation  |  Use ↑/↓ to navigate, Enter to select" \
             "N8N"       "$n8_bull  n8n         — Automation Server (LAN HTTPS 8443)" \
-            "PAPERCLIP" "$pc_bull  Paperclip   — Multi-Agent Virtual Company ([!] 2GB+ RAM)" \
+            "PAPERCLIP" "$pc_bull  Paperclip v0.3.1 — Multi-Agent Company ([!] 2GB+ RAM)" \
             ""          "" \
             "BACK"      "<--  BACK TO MAIN MENU") || :
         case "$choice" in
@@ -166,7 +166,7 @@ ${GREEN}AGENTS${NC}     — AI gateways and coding agents
 
 ${GREEN}WORKFLOWS${NC}  — Automation servers
   n8n         Professional workflow automation — editor on https://<phone-ip>:8443
-  Paperclip   Multi-agent virtual company (EXPERIMENTAL)
+  Paperclip   Multi-agent virtual company (v0.3.1, free, EXPERIMENTAL)
 
 ${GREEN}UTILITIES${NC}  — Developer tools
   Gemini CLI  Google's command-line AI assistant

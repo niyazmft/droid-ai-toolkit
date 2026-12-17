@@ -22,8 +22,8 @@ PAPERCLIP_TAG="v0.3.1"
 DIST_VERSION="$PAPERCLIP_TAG"
 
 # The Paperclip v0.3.1 dist tarballs are release assets, not part of the APK
-# release. The newest toolkit release (v1.18.0) carries only the APK, so asking
-# for the latest release downloads a 404. v1.12.1 is the last release with the pair
+# release. The newest toolkit releases carry only the APK, so asking for the
+# latest release downloads a 404. v1.12.1 is the last release with the pair
 # this script expects. Update this tag only when a newer release carries them.
 #   paperclip-dist-v0.3.1.tar.gz
 #   paperclip-ui-dist-v0.3.1.tar.gz

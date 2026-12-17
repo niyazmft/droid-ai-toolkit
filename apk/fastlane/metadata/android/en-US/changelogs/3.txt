@@ -1,0 +1,4 @@
+Start, stop and restart any installed tool from its card, or from Home when it is
+stopped. A tool that goes down unexpectedly now sends one notification, and tapping
+it opens that tool. Paperclip cards name the supported release (v0.3.1, free and
+self-hosted) and offer Reinstall instead of Update.
