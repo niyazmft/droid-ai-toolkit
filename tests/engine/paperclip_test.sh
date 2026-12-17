@@ -125,6 +125,9 @@ t_eq "" \
 t_eq "step_paperclip_repair" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/paperclip/repair.json")" \
     "paperclip.repair uses the repair step"
+t_eq "step_paperclip_start" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/paperclip/install.json")" \
+    "paperclip.install starts the server before verifying PM2"
 
 # The standalone installer runs from the app/TUI: it must never kill the shared PM2
 # daemon (Hermes is PM2-managed), nor n8n.

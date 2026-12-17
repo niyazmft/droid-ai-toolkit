@@ -24,15 +24,37 @@ install_paperclip() {
         confirm_action "Install Paperclip (EXPERIMENTAL, ~2GB RAM required)" || return 0
     fi
 
-    # The specs own the work. --force is the user's answer to the capacity warning
-    # (the same "Install anyway" path the app offers); the specs never run pm2 kill,
-    # so OpenClaw, Hermes and n8n keep running.
+    # The specs own the work and never run pm2 kill, so OpenClaw, Hermes and n8n keep
+    # running. Do not force the capacity gate silently: show the numbers and make the
+    # user answer, exactly like the app's "Install anyway" dialog. Repair does not
+    # reinstall or resolve dependencies, so it does not need this gate.
+    local force=""
+    if [ "$mode" != "repair" ]; then
+        local need_mem=1800 need_disk=4000 mem disk
+        mem=$(pf_mem_available_mb 2>/dev/null || echo 0)
+        disk=$(pf_disk_free_mb 2>/dev/null || echo 0)
+        if [ "${mem:-0}" -lt "$need_mem" ] || [ "${disk:-0}" -lt "$need_disk" ]; then
+            warn_msg "Paperclip needs about ${need_mem} MB RAM and ${need_disk} MB disk."
+            warn_msg "This device has ${mem:-0} MB available and ${disk:-0} MB free."
+            confirm_action "Install anyway?" || return 0
+            force="--force"
+        fi
+    fi
+
     if [ "$mode" = "repair" ]; then
         tui_run_action paperclip.repair --fresh
     elif [ "$mode" = "update" ]; then
-        tui_run_action paperclip.install --fresh --force --arg mode=update
+        if [ -n "$force" ]; then
+            tui_run_action paperclip.install --fresh --force --arg mode=update
+        else
+            tui_run_action paperclip.install --fresh --arg mode=update
+        fi
     else
-        tui_run_action paperclip.install --fresh --force
+        if [ -n "$force" ]; then
+            tui_run_action paperclip.install --fresh --force
+        else
+            tui_run_action paperclip.install --fresh
+        fi
     fi
     wait_to_continue
 }

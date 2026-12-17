@@ -14,6 +14,7 @@
       "retry_on_sigkill": 1 },
     { "id": "verify", "title": "Verify server bundle", "run": "step_verify_path",
       "args": { "path": "$HOME/paperclip/server/dist" } },
+    { "id": "start", "title": "Start Paperclip under PM2", "run": "step_paperclip_start" },
     { "id": "online", "title": "Verify PM2 process", "run": "step_paperclip_verify" }
   ]
 }

@@ -39,6 +39,8 @@ show_whi_menu() { printf '%s' "${CHOICE:-}"; }
 tui_run_action() { printf 'ACTION:%s\n' "$*"; }
 compat_line() { printf 'compat'; }
 warn_msg() { :; }
+pf_mem_available_mb() { echo "${TEST_MEM:-4096}"; }
+pf_disk_free_mb() { echo "${TEST_DISK:-99999}"; }
 manage_zulip_plugin() { printf 'ZULIP\n'; }
 manage_hermes_zulip_plugin() { printf 'HERMES-ZULIP\n'; }
 _detect_hermes_state() { printf 'yes'; }
@@ -99,16 +101,19 @@ out=$(CHOICE=ZULIP install_hermes)
 t_contains "$out" "HERMES-ZULIP" "the Hermes menu opens the Hermes Zulip sub-menu"
 t_not_contains "$out" "ACTION:" "the sub-menu does not start a pip install"
 
-# ---- Paperclip: install/update use --force; repair is separate ---------------------
+# ---- Paperclip: capacity is explicit; repair is separate ---------------------------
 PHOME=$(mktemp -d)
 out=$(HOME="$PHOME" install_paperclip)
-t_contains "$out" "ACTION:paperclip.install --fresh --force" "a fresh Paperclip install runs the spec"
+t_contains "$out" "ACTION:paperclip.install --fresh" "a fresh Paperclip install runs the spec without forcing capacity"
 mkdir -p "$PHOME/paperclip/server/dist"
 : >"$PHOME/paperclip/server/dist/index.js"
 out=$(HOME="$PHOME" CHOICE=REPAIR install_paperclip)
 t_contains "$out" "ACTION:paperclip.repair --fresh" "Paperclip Repair runs the repair spec"
 out=$(HOME="$PHOME" CHOICE=UPDATE install_paperclip)
-t_contains "$out" "ACTION:paperclip.install --fresh --force --arg mode=update" "Paperclip Update passes the update mode"
+t_contains "$out" "ACTION:paperclip.install --fresh --arg mode=update" "Paperclip Update passes the update mode without forcing capacity"
+rm -rf "$PHOME/paperclip"
+out=$(HOME="$PHOME" TEST_MEM=500 install_paperclip)
+t_contains "$out" "ACTION:paperclip.install --fresh --force" "low memory requires the user's Install anyway before forcing"
 rm -rf "$PHOME"
 
 # ---- Nanobot: reinstall is a mode, not a second action -----------------------------
