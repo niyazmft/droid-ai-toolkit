@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,8 @@ private data class ToolRow(
     val version: String,
     val installed: Boolean,
     val issue: String?,
+    /** What the service snapshot says, and therefore which button leads. */
+    val state: ToolStatePolicy.View,
     val actions: List<Protocol.Action>,
     /** Device cpu, so an unsupported row can say which cpu it has. */
     val cpu: String = "",
@@ -156,21 +159,18 @@ private fun versionOf(
  * Three signals, each stated on the card so the group is never a mystery:
  *
  *   Disappeared      — we recorded it installed and the files are gone
- *   Service stopped  — it has a PM2 process that is not online (the "my bot went quiet" case)
  *   Last attempt failed — an install/repair run here ended non-zero
+ *
+ * A stopped service is not listed here: it is a normal state with a Start button, not a
+ * mystery. The card says "Stopped" and leads with Start.
  */
 private fun issueFor(
     key: String,
     installed: Boolean,
-    snapshot: Protocol.Snapshot?,
     knownInstalled: Set<String>,
     failedTools: Set<String>,
 ): String? {
     if (!installed && key in knownInstalled) return "Disappeared — its files are gone"
-    if (installed) {
-        val svc = snapshot?.services?.firstOrNull { it.name.equals(key, ignoreCase = true) }
-        if (svc != null && svc.status != "online") return "Service stopped"
-    }
     if (key in failedTools) return "Last attempt failed"
     return null
 }
@@ -199,13 +199,23 @@ private fun rows(
                 .orEmpty()
                 .filter { snapshot?.checks?.get(it) == false }
         val blocked = unmet.firstOrNull()?.let { Protocol.checkLabel(it) }
+        val state =
+            ToolStatePolicy.view(
+                key = key,
+                installed = installed,
+                services = snapshot?.services.orEmpty(),
+                web = snapshot?.web.orEmpty(),
+                supported = supported,
+                blocked = blocked != null,
+            )
         ToolRow(
             key = key,
             title = title,
             blurb = TOOL_BLURB[key] ?: mine.joinToString(" ") { it.summary },
             version = Format.toolVersion(versionOf(snapshot, key)),
             installed = installed,
-            issue = issueFor(key, installed, snapshot, knownInstalled, failedTools),
+            issue = issueFor(key, installed, knownInstalled, failedTools),
+            state = state,
             actions = mine,
             cpu = cpu,
             supported = supported,
@@ -216,16 +226,69 @@ private fun rows(
 private fun actionLabel(
     action: Protocol.Action,
     installed: Boolean,
+    running: Boolean,
 ): String =
     when {
         action.destructive -> "Remove…"
+        action.id.endsWith(".start") -> if (running) "Restart" else "Start"
+        action.id.endsWith(".stop") -> "Stop"
         action.id.endsWith(".repair") -> "Repair"
         // The primary Hermes action installs when absent and repairs when present.
         // Its update sibling must keep the normal "Update" label, so match the id.
         action.id == "hermes.install" && installed -> "Repair"
-        installed -> "Update"
+        action.id.endsWith(".install") && installed -> "Update"
         else -> "Install"
     }
+
+/**
+ * The action behind the primary button, chosen by state rather than catalog order.
+ *
+ * A stopped service leads with Start; an installed CLI leads with Update; the catalog's
+ * install/repair actions stay available in the overflow menu.
+ */
+private fun primaryAction(row: ToolRow): Protocol.Action? =
+    when (row.state.primary) {
+        ToolStatePolicy.Primary.START ->
+            row.actions.firstOrNull { it.id.endsWith(".start") }
+        ToolStatePolicy.Primary.INSTALL,
+        ToolStatePolicy.Primary.UPDATE,
+        ->
+            row.actions.firstOrNull { it.id.endsWith(".install") && !it.destructive }
+                ?: row.actions.firstOrNull { !it.destructive }
+        ToolStatePolicy.Primary.OPEN,
+        ToolStatePolicy.Primary.MANAGE,
+        -> null
+    }
+
+/** The actions that belong in the overflow menu for the current state. */
+private fun menuActions(
+    row: ToolRow,
+    primary: Protocol.Action?,
+): List<Protocol.Action> =
+    row.actions
+        .filter { action ->
+            action !== primary &&
+                // Stop on something stopped, or Start/Stop on something not installed, is noise.
+                !(action.id.endsWith(".stop") && (!row.installed || !row.state.state.isRunning())) &&
+                !(action.id.endsWith(".start") && !row.installed)
+        }.sortedBy(::menuRank)
+
+/**
+ * Service controls before catalog maintenance: a person opening ⋯ on a running tool is
+ * usually looking for Stop or Restart, not Repair. Removal stays last.
+ */
+private fun menuRank(action: Protocol.Action): Int =
+    when {
+        action.destructive -> 6
+        action.id.endsWith(".stop") -> 0
+        action.id.endsWith(".start") -> 1
+        action.id.endsWith(".restart") -> 2
+        action.id.endsWith(".install") -> 3
+        action.id.endsWith(".repair") -> 4
+        else -> 5
+    }
+
+private fun ToolStatePolicy.State.isRunning(): Boolean = this == ToolStatePolicy.State.RUNNING
 
 @Composable
 fun PackagesScreen(
@@ -235,6 +298,7 @@ fun PackagesScreen(
     knownInstalled: Set<String> = emptySet(),
     failedTools: Set<String> = emptySet(),
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -293,19 +357,19 @@ fun PackagesScreen(
         }
 
         if (attention.isNotEmpty()) {
-            GroupSection("Needs attention", attention, attentionExpanded, running, onRun) {
+            GroupSection("Needs attention", attention, attentionExpanded, running, onRun, onOpenUrl) {
                 attentionOpen = !attentionExpanded
             }
         }
 
         if (installed.isNotEmpty()) {
-            GroupSection("Installed", installed, installedExpanded, running, onRun) {
+            GroupSection("Installed", installed, installedExpanded, running, onRun, onOpenUrl) {
                 installedOpen = !installedExpanded
             }
         }
 
         if (available.isNotEmpty()) {
-            GroupSection("Not installed", available, availableExpanded, running, onRun) {
+            GroupSection("Not installed", available, availableExpanded, running, onRun, onOpenUrl) {
                 availableOpen = !availableExpanded
             }
         }
@@ -326,6 +390,7 @@ private fun GroupSection(
     expanded: Boolean,
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit,
     onToggle: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -336,7 +401,7 @@ private fun GroupSection(
                     if (index > 0) {
                         UiDivider(Modifier.padding(horizontal = 16.dp))
                     }
-                    ToolRow(row, running, onRun)
+                    ToolRow(row, running, onRun, onOpenUrl)
                 }
             }
         }
@@ -484,32 +549,52 @@ private fun ToolRow(
     row: ToolRow,
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit,
 ) {
+    val state = row.state
+    val isRunning = state.state == ToolStatePolicy.State.RUNNING
+    val primary = primaryAction(row)
+    val menu = menuActions(row, primary)
+    // A blocked install/update predicate must not hide Start: starting Paperclip brings
+    // its PostgreSQL up, and starting a gateway is the recovery path.
+    val primaryAllowed = row.supported && (row.blocked == null || state.primary == ToolStatePolicy.Primary.START)
+    var menuOpen by remember { mutableStateOf(false) }
+
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(row.title, style = MaterialTheme.typography.titleMedium)
 
-        when (row.group) {
-            Group.ATTENTION -> UiState(row.issue.orEmpty(), StateTone.ATTENTION)
-            Group.INSTALLED ->
+        when {
+            row.issue != null -> UiState(row.issue, StateTone.ATTENTION)
+            state.state == ToolStatePolicy.State.RUNNING ->
                 UiState(
-                    if (row.version.isNotBlank()) "Installed · v${row.version}" else "Installed",
+                    if (state.restarts > 0) {
+                        stringResource(R.string.tools_running_restarts, state.memMb, state.restarts)
+                    } else {
+                        stringResource(R.string.tools_running_mb, state.memMb)
+                    },
                     StateTone.OK,
                 )
-            Group.AVAILABLE ->
-                when {
-                    !row.supported ->
-                        // Said plainly, and before the user taps: this is not a device
-                        // fault, the tool has no build for this cpu.
-                        UiState(
-                            if (row.cpu.isBlank()) "Not available for this device" else "No build for ${row.cpu}",
-                            StateTone.PLAIN,
-                        )
-                    row.blocked != null -> UiState(row.blocked, StateTone.PLAIN)
-                    else -> UiState(stringResource(R.string.tools_not_installed), StateTone.PLAIN)
-                }
+            state.state == ToolStatePolicy.State.STOPPED ->
+                UiState(stringResource(R.string.home_stopped), StateTone.ATTENTION)
+            state.state == ToolStatePolicy.State.READY ->
+                UiState(
+                    if (row.version.isNotBlank()) "Ready · v${row.version}" else stringResource(R.string.tools_ready),
+                    StateTone.OK,
+                )
+            state.state == ToolStatePolicy.State.BLOCKED ->
+                UiState(row.blocked ?: stringResource(R.string.tools_cant_run), StateTone.PLAIN)
+            !row.supported ->
+                // Said plainly, and before the user taps: this is not a device fault,
+                // the tool has no build for this cpu.
+                UiState(
+                    if (row.cpu.isBlank()) "Not available for this device" else "No build for ${row.cpu}",
+                    StateTone.PLAIN,
+                )
+            row.blocked != null -> UiState(row.blocked, StateTone.PLAIN)
+            else -> UiState(stringResource(R.string.tools_not_installed), StateTone.PLAIN)
         }
 
         Text(
@@ -520,34 +605,46 @@ private fun ToolRow(
             overflow = TextOverflow.Ellipsis,
         )
 
-        // One button per card, plus a ⋯ for everything else (F3). Two equal-weight pills made
-        // every row a decision ("Update or Remove?") when there is one obvious next action;
-        // removal lives in the menu, where it is still two taps and still confirmed.
-        val runnable = row.supported && row.blocked == null
-        val primary = row.actions.firstOrNull { !it.destructive } ?: row.actions.firstOrNull()
-        val secondary = row.actions.filter { it !== primary }
-        var menuOpen by remember { mutableStateOf(false) }
+        state.setupPassword?.let { password ->
+            Text(
+                stringResource(R.string.tools_setup_password, password),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
 
+        // One button per card, plus a ⋯ for everything else. The primary is chosen by
+        // state: Start when stopped, Open for a web tool, Manage for an agent, Update for
+        // an installed CLI. Catalog order is not a user's next step.
         Row(
             Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            primary?.let { action ->
-                val usable = runnable || action.destructive
-                UiPill(
-                    label =
-                        when {
-                            usable -> actionLabel(action, row.installed)
-                            !row.supported -> "Not on this CPU"
-                            else -> "Unavailable"
-                        },
-                    onClick = { onRun(action) },
-                    enabled = !running && usable,
-                    ghost = action.destructive,
-                )
+            when (state.primary) {
+                ToolStatePolicy.Primary.OPEN ->
+                    UiPill(
+                        label = stringResource(R.string.tools_open),
+                        onClick = { state.url?.let(onOpenUrl) },
+                        enabled = !running && primaryAllowed && state.url != null,
+                    )
+                ToolStatePolicy.Primary.MANAGE ->
+                    UiPill(
+                        label = stringResource(R.string.tools_manage),
+                        onClick = { menuOpen = true },
+                        enabled = !running && primaryAllowed,
+                    )
+                else ->
+                    primary?.let { action ->
+                        UiPill(
+                            label = actionLabel(action, row.installed, isRunning),
+                            onClick = { onRun(action) },
+                            enabled = !running && primaryAllowed,
+                            ghost = action.destructive,
+                        )
+                    }
             }
-            if (secondary.isNotEmpty()) {
+            if (menu.isNotEmpty()) {
                 Box {
                     IconButton(
                         onClick = { menuOpen = true },
@@ -562,12 +659,17 @@ private fun ToolRow(
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        secondary.forEach { action ->
-                            val usable = runnable || action.destructive
+                        menu.forEach { action ->
+                            val usable =
+                                when {
+                                    action.destructive -> true
+                                    action.id.endsWith(".start") || action.id.endsWith(".stop") -> row.supported
+                                    else -> row.supported && row.blocked == null
+                                }
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        actionLabel(action, row.installed),
+                                        actionLabel(action, row.installed, isRunning),
                                         color =
                                             if (action.destructive) {
                                                 MaterialTheme.colorScheme.error

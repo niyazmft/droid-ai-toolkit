@@ -135,6 +135,9 @@ step_pm2_stop() {
     command -v pm2 >/dev/null 2>&1 || return 0
     [ -f "$HOME/.pm2/pm2.pid" ] || return 0
     pm2 stop "$name" 2>/dev/null || true
+    # Record the stopped state: a boot script that resurrects the last dump must not
+    # bring back a tool the user deliberately stopped.
+    pm2 save >/dev/null 2>&1 || true
     echo "stopped $name (if it was running)"
 }
 

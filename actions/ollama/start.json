@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "ollama.start",
+  "title": "Start Ollama",
+  "summary": "Start the Ollama server under PM2 and prove it has a real PID. Downloaded models are untouched.",
+  "category": "utilities",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {
+    "tools": ["ollama"]
+  },
+  "steps": [
+    { "id": "start", "title": "Start the server", "run": "step_ollama_start" }
+  ]
+}

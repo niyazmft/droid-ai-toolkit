@@ -313,6 +313,7 @@ internal fun Home(
                                         knownInstalled = installedKnown,
                                         failedTools = failedTools,
                                         onRun = { action -> vm.onRun(action) },
+                                        onOpenUrl = openExternal,
                                     )
                             }
                         }

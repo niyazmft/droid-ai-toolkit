@@ -188,6 +188,13 @@ n8n_ensure_native_modules() {
 #   4. After that the setup password disappears; the owner login is the only way in.
 
 _n8n_lan_ip() {
+    # The lookup lives in lib/core/net.sh so status can report the editor URL without
+    # depending on this tool module. The fallback keeps the function usable in tests
+    # that source only this file.
+    if command -v toolkit_lan_ip >/dev/null 2>&1; then
+        toolkit_lan_ip
+        return 0
+    fi
     local ip
     ip=$(ip -4 addr show wlan0 2>/dev/null \
         | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')

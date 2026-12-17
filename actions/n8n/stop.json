@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "n8n.stop",
+  "title": "Stop n8n",
+  "summary": "Stop n8n and its TLS proxy, and save the stopped state. Workflows and data are kept.",
+  "category": "workflows",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop editor and proxy", "run": "step_n8n_stop" }
+  ]
+}

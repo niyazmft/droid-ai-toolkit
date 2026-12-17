@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "ollama.stop",
+  "title": "Stop Ollama",
+  "summary": "Stop the Ollama server and save the stopped state. The package and downloaded models are kept.",
+  "category": "utilities",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop the server", "run": "step_pm2_stop",
+      "args": { "name": "ollama" } }
+  ]
+}

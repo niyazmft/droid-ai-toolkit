@@ -126,13 +126,16 @@ _paperclip_install() {
     return "$rc"
 }
 
-# _paperclip_repair -- patches, PostgreSQL, and the PM2 process (no reinstall).
-_paperclip_repair() {
+# _paperclip_start -- make sure PostgreSQL is up, then (re)create the PM2 entry.
+#
+# Extracted from _paperclip_repair so the app's Start button can start Paperclip
+# without re-applying patches. Repair still applies the patches first and then calls
+# this, so both paths launch the server the same way.
+_paperclip_start() {
     if [ ! -d "$HOME/paperclip" ]; then
         echo "Paperclip is not installed at $HOME/paperclip"
         return 1
     fi
-    apply_patches "" paperclip || return 1
 
     echo "checking PostgreSQL"
     if ! safe_timeout 3 psql -d postgres -c "SELECT 1" >/dev/null 2>&1; then
@@ -157,8 +160,18 @@ _paperclip_repair() {
         PAPERCLIP_HOME="$HOME/paperclip" \
         pm2 start npm --name paperclip --interpreter none -- run paperclipai -- run || return 1
     pm2 save >/dev/null 2>&1 || true
-    echo "Paperclip restarted in PM2"
+    echo "Paperclip started in PM2"
     return 0
+}
+
+# _paperclip_repair -- re-apply patches, then start (no reinstall).
+_paperclip_repair() {
+    if [ ! -d "$HOME/paperclip" ]; then
+        echo "Paperclip is not installed at $HOME/paperclip"
+        return 1
+    fi
+    apply_patches "" paperclip || return 1
+    _paperclip_start
 }
 
 # --- 11. SERVICE MANAGEMENT ---

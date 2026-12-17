@@ -15,8 +15,8 @@ pnpm install               # Install linter deps (pnpm@10.32.1 enforced via pack
 pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint → compat → action specs → shellcheck (read-only)
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
-(cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 20 scripts, 281 assertions
+(cd apk && ./gradlew :app:testDebugUnitTest)     # 91 JVM tests (pure logic: parsers, policies)
+bash tests/run.sh                                # Engine tests: 21 scripts, 305 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
 
@@ -676,6 +676,26 @@ asset). Facts that matter when touching it:
   instead of the buildserver.
 - **Do not market the app as F-Droid-installable until the MR is merged** and the package appears
   in the repo. README says "sideload the release APK" for that reason.
+
+### Tool cards control services (v0.1.2, R7.1–R7.3)
+
+A stopped tool used to have no Start button: the app called only `service.resurrect`, and a
+card's primary action was the first non-destructive catalog entry ("Update"). The cards now
+decide from state (`ToolStatePolicy`, tested): **Start** when stopped, **Open** for a web tool
+with an engine-supplied URL, **Manage** for an agent, **Update** for an installed CLI. The
+`⋯` menu holds Stop, Restart (the same action), Update/Repair, and Remove.
+
+- Every long-running tool has `start` and `stop` actions; Start works without an existing PM2
+  entry, calls `pm2 save`, and verifies a real PID. `n8n.start` recreates the editor and its
+  TLS proxy; `n8n.stop` stops both. `paperclip.start` brings PostgreSQL up; `paperclip.stop`
+  leaves it running. Start actions are not memory-gated — they are the recovery path.
+- `status` supplies `services[].tool`, `services[].internal` (the n8n proxy), and a `web` map
+  keyed by tool (`n8n` URL + optional setup password, `paperclip` loopback URL). The app must
+  not infer addresses.
+- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux"; a stopped card's
+  primary is Start. `HomeSummary` still needs the corresponding mixed-state change (R7.4).
+- Verified on y6 (OpenClaw 2026.9.3, armv8l): Stop from the card → "Stopped" + Start →
+  Start → running again, with the post-run refresh updating the card.
 
 ### UI map (v0.1.0) — the shape the owner settled on
 

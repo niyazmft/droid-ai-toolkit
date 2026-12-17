@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "nanobot.stop",
+  "title": "Stop Nanobot",
+  "summary": "Stop Nanobot and save the stopped state. The package and its data are kept.",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop Nanobot", "run": "step_pm2_stop",
+      "args": { "name": "nanobot" } }
+  ]
+}

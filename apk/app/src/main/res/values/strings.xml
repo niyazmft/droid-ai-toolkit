@@ -132,6 +132,16 @@
     <string name="home_nothing_running_yet">Nothing is running right now. Open Tools to start a tool.</string>
     <string name="settings_diagnostics_what_termux_printed">What Termux printed during the last command — the evidence behind a failure.</string>
     <string name="tools_not_installed">Not installed</string>
+    <string name="tools_start">Start</string>
+    <string name="tools_stop">Stop</string>
+    <string name="tools_restart">Restart</string>
+    <string name="tools_open">Open</string>
+    <string name="tools_manage">Manage</string>
+    <string name="tools_ready">Ready in Termux</string>
+    <string name="tools_running_mb">Running · %1$d MB</string>
+    <string name="tools_running_restarts">Running · %1$d MB · %2$d restarts</string>
+    <string name="tools_cant_run">Can’t run</string>
+    <string name="tools_setup_password">Setup password: %1$s</string>
     <string name="usage_memory">Memory</string>
     <string name="usage_swap_free">Swap free</string>
     <string name="usage_allocation">Allocation</string>

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "nanobot.start",
+  "title": "Start Nanobot",
+  "summary": "Start Nanobot under PM2 and prove it has a real PID.",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {
+    "tools": ["nanobot"]
+  },
+  "steps": [
+    { "id": "start", "title": "Start Nanobot", "run": "step_nanobot_start" }
+  ]
+}

@@ -70,6 +70,25 @@ step_n8n_lan() {
     return 0
 }
 
+# step_n8n_stop -- stop the editor and its TLS front door, keep the PM2 entries.
+#
+# `pm2 stop n8n` alone leaves nginx answering 502 on 8443, so a "stopped" n8n still
+# looks like a broken web page. Stopping the proxy too is what makes Stop mean stop.
+# `pm2 save` records the stopped state for the next boot; Start recreates both entries.
+step_n8n_stop() {
+    if command -v pm2 >/dev/null 2>&1 && [ -f "$HOME/.pm2/pm2.pid" ]; then
+        pm2 stop n8n-proxy >/dev/null 2>&1 || true
+        pm2 stop n8n >/dev/null 2>&1 || true
+        pm2 save >/dev/null 2>&1 || true
+    fi
+    # A process started outside PM2 (a manual `n8n start`) is not covered by pm2 stop.
+    # The patterns are narrow: the engine's own argv contains "n8n.stop", not these.
+    pkill -9 -f "nginx.*n8n_server/config/nginx.conf" 2>/dev/null || true
+    pkill -9 -f "bin/n8n" 2>/dev/null || true
+    echo "n8n and its TLS proxy are stopped"
+    return 0
+}
+
 # step_n8n_cleanup -- remove what the TUI's uninstall removes besides the project.
 #
 # step_uninstall_tool deletes tools/n8n and its shims; it cannot know about the

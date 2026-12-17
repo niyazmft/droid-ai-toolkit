@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "hermes.start",
+  "title": "Start Hermes",
+  "summary": "Start the Hermes gateway under PM2 using the venv interpreter, and prove it has a real PID.",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {
+    "tools": ["hermes"]
+  },
+  "steps": [
+    { "id": "start", "title": "Start the gateway", "run": "step_hermes_pm2" }
+  ]
+}

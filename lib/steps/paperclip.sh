@@ -22,6 +22,20 @@ step_paperclip_repair() {
     _paperclip_repair
 }
 
+# step_paperclip_start -- PostgreSQL and PM2 only. This is the Start button: no patches,
+# no reinstall, no data changes.
+step_paperclip_start() {
+    _paperclip_start
+}
+
+# step_paperclip_stop -- the app's Stop: stop the server and drop its PM2 entry, keep
+# source and database. PostgreSQL is shared and is deliberately left running.
+step_paperclip_stop() {
+    _paperclip_stop
+    echo "Paperclip stopped; source and database are kept"
+    return 0
+}
+
 # step_paperclip_verify -- the server is actually online in PM2, not merely present.
 step_paperclip_verify() {
     command -v pm2 >/dev/null 2>&1 || { echo "pm2 is not installed"; return 1; }

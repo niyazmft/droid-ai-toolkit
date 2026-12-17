@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "n8n.start",
+  "title": "Start n8n",
+  "summary": "Start n8n and its TLS front door, then verify both. Recreates the PM2 entries and refreshes the certificate if the Wi-Fi address changed.",
+  "category": "workflows",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {
+    "tools": ["n8n"]
+  },
+  "steps": [
+    { "id": "start", "title": "Start editor and proxy", "run": "step_n8n_lan",
+      "args": { "wait_owner": 0 } },
+    { "id": "verify", "title": "Verify", "run": "step_n8n_verify" }
+  ]
+}
