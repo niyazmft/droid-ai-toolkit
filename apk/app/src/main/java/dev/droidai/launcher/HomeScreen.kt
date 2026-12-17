@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -72,6 +75,8 @@ internal fun Home(
     notificationsGranted: Boolean,
     onRequestNotifications: () -> Unit,
     onRequestStorage: () -> Unit,
+    deepLinkTool: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -92,6 +97,9 @@ internal fun Home(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showPhone by rememberSaveable { mutableStateOf(false) }
     var tabName by rememberSaveable { mutableStateOf(Tab.HOME.name) }
+    // A tool Home sent the user to. PackagesScreen scrolls to it and clears it, so tapping the
+    // same running row twice still works.
+    var focusTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showFailureDetails by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     // A link out of the app (Termux:Boot on F-Droid). `openUrl` is MainActivity's, and this
@@ -104,6 +112,23 @@ internal fun Home(
         }
     }
     val tab = Tab.valueOf(tabName)
+
+    // A stop alert opened the app at one tool. Do this only once: the callback clears the
+    // Activity's extra, so coming back to Home later does not drag the user to Tools again.
+    LaunchedEffect(deepLinkTool, tab) {
+        val tool = deepLinkTool
+        if (!tool.isNullOrBlank() && tab != Tab.TOOLS) {
+            Log.i(TAG, "deep link: opening $tool in Tools")
+            tabName = Tab.TOOLS.name
+            focusTool = tool
+            showSettings = false
+            showPhone = false
+            showRawScreen = false
+        }
+        // The extra is not cleared here. It is cleared when the tool card has actually been
+        // composed and scrolled into view (see onFocusConsumed below), which survives the
+        // startup probe moving Home out of composition and restoring its old tab.
+    }
 
     // The supervisor is what puts a permanent notification in the shade, so it is the user's
     // call (Settings → Startup & Services). Off must also remove the notification, not just
@@ -191,6 +216,7 @@ internal fun Home(
                 onPhone = showPhone,
                 onSelect = {
                     tabName = it.name
+                    focusTool = null
                     showSettings = false
                     showPhone = false
                     showRawScreen = false
@@ -288,19 +314,40 @@ internal fun Home(
                                 Tab.HOME ->
                                     HomeBody(
                                         snapshot = s.snapshot,
-                                        services = s.snapshot?.services.orEmpty(),
                                         steps = s.steps,
                                         installedKnown = installedKnown,
                                         actions = s.actions,
                                         running = s.running,
                                         failedTools = failedTools,
-                                        onChooseTool = { tabName = Tab.TOOLS.name },
+                                        onChooseTool = {
+                                            focusTool = null
+                                            tabName = Tab.TOOLS.name
+                                        },
                                         onRestartEverything = {
                                             vm.runService(
                                                 "service.resurrect",
                                                 null,
                                                 "Restarting services",
                                             )
+                                        },
+                                        onStartTool = { key, service ->
+                                            val start = s.actions.firstOrNull { it.id == "$key.start" }
+                                            if (start != null) {
+                                                vm.onRun(start)
+                                            } else {
+                                                vm.runService(
+                                                    "service.start",
+                                                    service,
+                                                    "Starting ${ToolCatalog.title(key)}",
+                                                )
+                                            }
+                                        },
+                                        onOpenTool = { key ->
+                                            focusTool = key
+                                            tabName = Tab.TOOLS.name
+                                            showSettings = false
+                                            showPhone = false
+                                            showRawScreen = false
                                         },
                                         onRun = { action -> vm.onRun(action) },
                                     )
@@ -314,6 +361,11 @@ internal fun Home(
                                         failedTools = failedTools,
                                         onRun = { action -> vm.onRun(action) },
                                         onOpenUrl = openExternal,
+                                        focusTool = focusTool,
+                                        onFocusConsumed = {
+                                            focusTool = null
+                                            onDeepLinkConsumed()
+                                        },
                                     )
                             }
                         }
@@ -347,7 +399,7 @@ internal fun Home(
                 TextButton(onClick = { showFailureDetails = false }) { Text(stringResource(R.string.home_close)) }
             },
             // The dialog replays the last 12 lines of the failing step; the rest of the stream
-            // is in Advanced → Diagnostics. Sending the reader there from the evidence is the
+            // is in Settings → Diagnostics. Sending the reader there from the evidence is the
             // difference between "here is why" and "here is why, and here is everything".
             dismissButton = {
                 TextButton(onClick = {
@@ -408,7 +460,7 @@ internal fun Home(
 /**
  * The running banner and the failure banner, pinned above whatever screen is open.
  *
- * Both used to live inside the Home tab's column, so an install started from Advanced hid the
+ * Both used to live inside the Home tab's column, so an install started from Settings hid the
  * "Working…" line — the only sign the tap did anything — and a failure raised there stayed
  * invisible until the user navigated back.
  */
@@ -543,21 +595,61 @@ private fun SetupBanner(
     }
 }
 
+/** One installed tool and the state the card will show. */
+private data class HomeTool(
+    val key: String,
+    val title: String,
+    val view: ToolStatePolicy.View,
+)
+
+/**
+ * Every installed tool, by catalog order.
+ *
+ * `installedKnown` is only a fallback for a `--fast` snapshot from an engine that predates
+ * `tools.installed`; the snapshot is authoritative when it has an opinion. The view is the
+ * same [ToolStatePolicy] the Tools cards use, so Home cannot disagree with the card about
+ * whether n8n is running.
+ */
+private fun installedTools(
+    snapshot: Protocol.Snapshot?,
+    installedKnown: Set<String>,
+): List<HomeTool> {
+    val services = snapshot?.services.orEmpty()
+    val web = snapshot?.web.orEmpty()
+    return ToolCatalog.entries.mapNotNull { entry ->
+        val installed = snapshot?.isInstalled(entry.key) == true || entry.key in installedKnown
+        if (!installed) return@mapNotNull null
+        HomeTool(
+            key = entry.key,
+            title = ToolCatalog.shortTitle(entry.key),
+            view =
+                ToolStatePolicy.view(
+                    key = entry.key,
+                    installed = true,
+                    services = services,
+                    web = web,
+                    supported = true,
+                    blocked = false,
+                ),
+        )
+    }
+}
+
 /**
  * Home: one sentence of state and one button.
  *
  * Everything the old Overview put here — the eleven-row device table, per-service Stop/Restart,
- * the Security panel, raw output — is in Advanced (Settings → Advanced). What is left is what a
- * person can act on before knowing what `aarch64` means: whether it is running, and what to do
- * next.
+ * the Security panel, raw output — is in Settings. What is left is what a person can act on
+ * before knowing what `aarch64` means: whether it is running, and what to do next.
  *
- * "Last run" stays because it is the only confirmation that an install or restart finished, and
- * a completion message that scrolled away is not a record.
+ * The two lists below are the fix for the reported bug. A stopped tool used to be invisible on
+ * Home: the headline counted only online services, and the "Installed" list had no buttons.
+ * Now the stopped tools have their own section with Start, and the running tools are grouped by
+ * tool and open their card when tapped.
  */
 @Composable
 private fun HomeBody(
     snapshot: Protocol.Snapshot?,
-    services: List<Protocol.Service>,
     steps: List<Protocol.Step>,
     installedKnown: Set<String>,
     actions: List<Protocol.Action>,
@@ -565,44 +657,52 @@ private fun HomeBody(
     failedTools: Set<String>,
     onChooseTool: () -> Unit,
     onRestartEverything: () -> Unit,
+    onStartTool: (key: String, service: String) -> Unit,
+    onOpenTool: (String) -> Unit,
     onRun: (Protocol.Action) -> Unit,
 ) {
-    val servicesUp = snapshot?.services?.count { it.status == "online" } ?: 0
-    val installed =
-        maxOf(
-            snapshot?.installedKeys()?.size ?: 0,
-            installedKnown.size,
-        )
+    val tools = installedTools(snapshot, installedKnown)
+    val runningTools = tools.filter { it.view.state == ToolStatePolicy.State.RUNNING }
+    val stoppedTools = tools.filter { it.view.state == ToolStatePolicy.State.STOPPED }
     val verdict =
         HomeSummary.verdict(
-            installed = installed,
-            running = servicesUp,
+            installed = tools.size,
+            running = runningTools.size,
+            stopped = stoppedTools.size,
             needsAttention = failedTools.isNotEmpty(),
         )
-    val action = HomeSummary.action(verdict)
+    val action = HomeSummary.action(verdict, stoppedTools.size)
+    val stoppedTool = stoppedTools.singleOrNull()
 
     Text(
-        HomeSummary.headline(verdict, servicesUp),
+        HomeSummary.headline(verdict, runningTools.size, stoppedTools.size),
         style = MaterialTheme.typography.headlineSmall,
     )
     Text(
-        HomeSummary.detail(verdict),
+        HomeSummary.detail(verdict, runningTools.size, stoppedTools.size),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    action?.let {
+    action?.let { what ->
         Button(
             onClick = {
-                when (it) {
-                    HomeSummary.Action.CHOOSE_TOOL -> onChooseTool()
+                when (what) {
+                    HomeSummary.Action.CHOOSE_TOOL, HomeSummary.Action.REVIEW_TOOLS -> onChooseTool()
+                    HomeSummary.Action.START_STOPPED ->
+                        stoppedTool?.let { onStartTool(it.key, it.view.serviceName) }
                     HomeSummary.Action.RESTART_EVERYTHING -> onRestartEverything()
                 }
             },
             shape = CircleShape,
             enabled = !running,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp),
-        ) { Text(HomeSummary.actionLabel(it), style = UiType.pill) }
+        ) {
+            Text(
+                HomeSummary.actionLabel(what, stoppedTool?.title),
+                style = UiType.pill,
+            )
+        }
     }
 
     // F28: on a device with nothing installed, one recommended tool with a one-line "what
@@ -629,17 +729,29 @@ private fun HomeBody(
         }
     }
 
-    // Home used to end here, on every device with everything running: a headline, a sentence
-    // and empty space. "1 tool running" is a verdict, not information — a reader could not tell
-    // *which* tool, or how much of the phone it was using, without going to another screen.
-    // These two panels are painted from the snapshot the app already holds, so they are as
-    // fresh as the last read and cost nothing extra: they simply do not update every second,
-    // which was never the point.
-    if (services.isNotEmpty()) {
+    // Stopped first: it is the one thing on this screen that needs a decision. Each row has
+    // its own Start, so a device with several stopped tools does not need "restart all".
+    if (stoppedTools.isNotEmpty()) {
+        Section(stringResource(R.string.home_stopped_tools))
+        Panel {
+            stoppedTools.forEach { tool ->
+                StoppedRow(
+                    tool = tool,
+                    enabled = !running,
+                    onStart = { onStartTool(tool.key, tool.view.serviceName) },
+                    onOpen = { onOpenTool(tool.key) },
+                )
+            }
+        }
+    }
+
+    // Running tools, grouped by tool rather than by PM2 process: n8n and its TLS proxy are one
+    // row, not two. A row opens the tool's card, where Stop/Restart/Update live.
+    if (runningTools.isNotEmpty()) {
         Section(stringResource(R.string.home_running_now))
         Panel {
-            services.forEach { sv ->
-                RunningRow(sv)
+            runningTools.forEach { tool ->
+                RunningRow(tool = tool, onClick = { onOpenTool(tool.key) })
             }
             UiPill(
                 label = HomeSummary.actionLabel(HomeSummary.Action.RESTART_EVERYTHING),
@@ -648,24 +760,26 @@ private fun HomeBody(
                 onClick = onRestartEverything,
             )
         }
-    } else if (verdict != HomeSummary.Verdict.NOTHING_INSTALLED) {
-        Section(stringResource(R.string.home_running_now))
-        Panel {
-            Text(
-                stringResource(R.string.home_nothing_running_yet),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 
-    val installedTools = snapshot?.tools
-    if (installedTools != null && installed > 0) {
+    // Service tools are already above, under Running or Stopped. Repeating them here made one
+    // gateway look like two things; the inventory is only for tools with no section of their
+    // own (the command-line ones that say "Ready").
+    val inventory =
+        tools.filter {
+            it.view.state != ToolStatePolicy.State.RUNNING &&
+                it.view.state != ToolStatePolicy.State.STOPPED
+        }
+    if (inventory.isNotEmpty()) {
         Section(stringResource(R.string.home_installed))
         Panel {
-            ToolLine("OpenClaw", installedTools.openclaw, services, running = "openclaw")
-            ToolLine("Hermes", installedTools.hermes, services, running = "hermes")
-            ToolLine("n8n", installedTools.n8n, services, running = "n8n")
+            inventory.forEach { tool ->
+                ToolLine(
+                    tool = tool,
+                    version = Format.toolVersion(snapshot?.versionOf(tool.key).orEmpty()),
+                    onClick = { onOpenTool(tool.key) },
+                )
+            }
         }
     }
 
@@ -680,55 +794,109 @@ private fun HomeBody(
     }
 }
 
+/** A stopped tool with the one button that fixes it. */
+@Composable
+private fun StoppedRow(
+    tool: HomeTool,
+    enabled: Boolean,
+    onStart: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${tool.title}") { onOpen() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(tool.title, style = MaterialTheme.typography.titleSmall)
+            UiState(stringResource(R.string.home_stopped), StateTone.ATTENTION)
+        }
+        UiPill(
+            label = stringResource(R.string.tools_start),
+            enabled = enabled,
+            onClick = onStart,
+        )
+    }
+}
+
 /**
- * One running service: name, what it is costing, and whether it is actually up.
+ * One running tool: what it is costing, and a way into its card.
  *
  * The memory figure is the reason this row exists — "running" can mean 40 MB or 600 MB, and on
  * a phone that kills background apps the second number is the one that explains tomorrow.
  */
 @Composable
-private fun RunningRow(sv: Protocol.Service) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(sv.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+private fun RunningRow(
+    tool: HomeTool,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${tool.title}") { onClick() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(tool.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Text(
-            stringResource(R.string.home_mb_restarts, sv.memMb, sv.restarts),
+            stringResource(R.string.home_mb_restarts, tool.view.memMb, tool.view.restarts),
             style = UiType.meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(8.dp))
-        StatusChip(sv.status == "online")
+        StatusChip(tool.view.state == ToolStatePolicy.State.RUNNING)
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 /**
- * One installed tool on Home: what version, and whether it is among the running services.
+ * One installed tool on Home: what version, and what state.
  *
  * `version` is blank when the tool did not answer or the last read was `--fast`; the row then
  * says only what it knows rather than inventing a version or claiming the tool is missing.
+ * Stopped is stated here too, even though the stopped section above is where it is actionable:
+ * this list is the inventory, and hiding the state would make it lie.
  */
 @Composable
 private fun ToolLine(
-    name: String,
+    tool: HomeTool,
     version: String,
-    services: List<Protocol.Service>,
-    running: String,
+    onClick: () -> Unit,
 ) {
-    val short = Format.toolVersion(version)
-    val up = services.any { it.name == running && it.status == "online" }
-    if (short.isBlank() && version.isBlank() && !up) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        if (short.isNotBlank()) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${tool.title}") { onClick() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(tool.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        if (version.isNotBlank()) {
             Text(
-                short,
+                version,
                 style = UiType.meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(8.dp))
         }
         UiState(
-            text = stringResource(if (up) R.string.home_running else R.string.home_stopped),
-            tone = if (up) StateTone.OK else StateTone.PLAIN,
+            text =
+                when (tool.view.state) {
+                    ToolStatePolicy.State.RUNNING -> stringResource(R.string.home_running)
+                    ToolStatePolicy.State.STOPPED -> stringResource(R.string.home_stopped)
+                    ToolStatePolicy.State.READY -> "Ready"
+                    else -> stringResource(R.string.tools_not_installed)
+                },
+            tone =
+                when (tool.view.state) {
+                    ToolStatePolicy.State.RUNNING, ToolStatePolicy.State.READY -> StateTone.OK
+                    ToolStatePolicy.State.STOPPED -> StateTone.ATTENTION
+                    else -> StateTone.PLAIN
+                },
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

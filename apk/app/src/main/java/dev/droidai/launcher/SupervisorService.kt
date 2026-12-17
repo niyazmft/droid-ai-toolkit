@@ -17,8 +17,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -32,9 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The alternative was to wait until the first tool is installed. Rejected, because the app is
  * not the only way to install one: the toolkit's own Termux menu can install OpenClaw, and
  * nothing would be watching it until the user next opened this app. "Nothing installed yet" is
- * a perfectly honest notification, and the verdict for that case is already healthy
- * ([SupervisorPolicy.Verdict.NOTHING_INSTALLED]), so an empty phone is never told its services
- * are down.
+ * a perfectly honest notification, and the verdict for that case is healthy, so an empty phone
+ * is never told its services are down.
  *
  * What the decision costs: one permanent notification on a phone with nothing installed. That
  * is the trade the owner chose — being told when something stops beats a quieter shade.
@@ -91,6 +92,15 @@ class SupervisorService : Service() {
     private var checkInFlight = false
     private var lastSampleAt = 0L
 
+    /**
+     * When each newly-stopped tool was first seen stopped, and the one-shot confirmation.
+     *
+     * In-memory on purpose: `seenOnline` and `alertedStops` are persisted, so a service restart
+     * re-establishes the baseline and starts the grace again rather than forgetting the outage.
+     */
+    private var pendingStops = mutableMapOf<String, Long>()
+    private var graceJob: Job? = null
+
     /** Last text actually posted, so an unchanged status does not touch the shade. */
     private var postedTitle: String? = null
     private var postedText: String? = null
@@ -135,6 +145,18 @@ class SupervisorService : Service() {
         // own startup probe is in flight or just finished (see [maybeCheck]): that check would
         // either contend for the single command slot or duplicate work already done.
         maybeCheck(force = true)
+
+        // The app's startup probe and this service start in the same second, so the check
+        // above is often skipped for the probe. Without a retry the notification stayed on
+        // "Starting…" until the next unlock, which also delayed the first stop-alert baseline.
+        // One delayed attempt is enough; after this the unlock receiver drives the cadence.
+        scope.launch {
+            // A full status read on the 1.8 GB test device takes 14-22 s, which is longer than
+            // SETTLE_MS; retrying too early skipped again and left the notification on
+            // "Starting…" until the next unlock.
+            delay(STARTUP_CHECK_DELAY_MS)
+            if (postedTitle == "Starting…") maybeCheck(force = true)
+        }
     }
 
     override fun onStartCommand(
@@ -231,23 +253,57 @@ class SupervisorService : Service() {
             return CheckResult.UNHEALTHY
         }
 
-        val running = snapshot.services.count { it.status == "online" }
+        val onlineTools = ToolStatePolicy.onlineTools(snapshot.services)
+        val installedServiceTools =
+            ToolStatePolicy.SERVICE_TOOLS
+                .filter { snapshot.isInstalled(it) }
+                .toSet()
+        val suppressed = Prefs.stoppedOnPurpose.value intersect installedServiceTools
+        val running = onlineTools.size
+        val stopped = installedServiceTools - onlineTools - suppressed
         val mem = snapshot.services.sumOf { it.memMb }
+        val anyToolInstalled =
+            snapshot.tools.installed.values
+                .any { it } ||
+                snapshot.installedKeys().isNotEmpty()
+
+        if (installedServiceTools.isEmpty() && !anyToolInstalled) {
+            Prefs.setRestartAttempts(0)
+            Prefs.setSeenOnline(emptySet())
+            Prefs.setAlertedStops(emptySet())
+            update("Nothing installed yet", "pick a tool in Tools when you are ready")
+            return CheckResult.HEALTHY
+        }
+
+        // Alerts are evaluated before recovery: a tool that is still down after the grace period
+        // is news even if the supervisor is also trying to bring it back. A successful restart
+        // arrives before the alert and cancels it.
+        processStopAlerts(onlineTools, suppressed, installedServiceTools)
 
         val verdict =
             SupervisorPolicy.classify(
                 running = running,
-                installedTools = snapshot.tools.installed.count { it.value },
+                installedTools = installedServiceTools.size,
                 autoStart = Prefs.autoStartGateway.value,
+                stoppedOnPurpose = suppressed.isNotEmpty(),
             )
 
         // Nothing installed means nothing is supposed to run. Counting that as "0 services
         // online" made a fresh phone announce its services were down, try to resurrect them,
         // and claim after three attempts that restarting had not helped — about tools that
         // were never installed. Nothing to watch is healthy, and it needs no polling.
-        if (verdict == SupervisorPolicy.Verdict.NOTHING_INSTALLED) {
+        if (verdict == SupervisorPolicy.Verdict.NOTHING_TO_RUN) {
             Prefs.setRestartAttempts(0)
-            update("Nothing installed yet", "pick a tool in Tools when you are ready")
+            update("No background tools", "Pi and Gemini run in Termux when you open them")
+            return CheckResult.HEALTHY
+        }
+
+        if (verdict == SupervisorPolicy.Verdict.NO_SERVICES_INTENTIONAL) {
+            Prefs.setRestartAttempts(0)
+            update(
+                "Stopped by you",
+                "start it from Tools when you want it back",
+            )
             return CheckResult.HEALTHY
         }
 
@@ -268,10 +324,8 @@ class SupervisorService : Service() {
             // Name what is being restored. "Restarting (attempt 1/3)" left the user to guess
             // which apps were affected, and on a phone with several tools the answer matters.
             val names =
-                snapshot.tools.installed
-                    .filterValues { it }
-                    .keys
-                    .map { it.replaceFirstChar { c -> c.uppercase() } }
+                installedServiceTools
+                    .map { ToolCatalog.title(it) }
                     .sorted()
             update(
                 "Nothing running — restarting ${if (names.isEmpty()) "services" else names.joinToString(", ")} " +
@@ -311,10 +365,70 @@ class SupervisorService : Service() {
         }
 
         update(
-            "$running service(s) online · $mem MB",
+            if (stopped.isEmpty()) {
+                "$running service(s) online · $mem MB"
+            } else {
+                "$running online · ${stopped.size} stopped"
+            },
             "${snapshot.device.model} · ${snapshot.device.memAvailableMb} MB free",
         )
         return CheckResult.HEALTHY
+    }
+
+    /**
+     * One alert per stop, after the grace period, and never for a deliberate stop.
+     *
+     * [StopAlertPolicy] owns the rules; this method owns the side effects: persist the new
+     * baseline, cancel alerts for recovered tools, post the ready ones, and schedule exactly
+     * one confirmation check when a new stop starts the clock.
+     */
+    private fun processStopAlerts(
+        online: Set<String>,
+        suppressed: Set<String>,
+        installed: Set<String>,
+    ) {
+        // A tool removed outside the app must not leave a baseline that makes a later
+        // reinstall look like it crashed. Prune both records to what is installed now.
+        val seen = Prefs.seenOnline.value intersect installed
+        val alerted = Prefs.alertedStops.value intersect installed
+        val plan =
+            StopAlertPolicy.evaluate(
+                online = online,
+                seen = seen,
+                suppressed = suppressed,
+                pending = pendingStops,
+                alerted = alerted,
+                now = System.currentTimeMillis(),
+                graceMs = STOP_GRACE_MS,
+                alertsEnabled = Prefs.stopAlerts.value,
+            )
+
+        pendingStops = plan.pending.toMutableMap()
+        Prefs.setSeenOnline(plan.seen)
+        Prefs.setAlertedStops(plan.alerted)
+
+        plan.cancel.forEach { tool ->
+            StopAlerts.cancel(this, tool)
+            // A tool that is online again is no longer "stopped on purpose"; if it stops
+            // later, that is a new event worth an alert.
+            if (tool in online) Prefs.markStoppedOnPurpose(tool, false)
+        }
+        plan.notify.forEach { tool ->
+            StopAlerts.notify(this, tool)
+            Log.i(TAG, "alerted: $tool stopped")
+        }
+
+        if (plan.startGrace.isNotEmpty()) {
+            graceJob?.cancel()
+            graceJob =
+                scope.launch {
+                    delay(STOP_GRACE_MS)
+                    maybeCheck(force = true)
+                }
+        } else if (plan.pending.isEmpty()) {
+            graceJob?.cancel()
+            graceJob = null
+        }
     }
 
     /**
@@ -419,10 +533,16 @@ class SupervisorService : Service() {
          */
         private const val SETTLE_MS = 10_000L
 
+        /** Long enough for the app's startup probe to finish on the slowest test device. */
+        private const val STARTUP_CHECK_DELAY_MS = 30_000L
+
         /** A status run measured 22.6 s; the fast form 7.2 s. 45 s leaves room for both. */
         private const val TIMEOUT_MS = 45_000L
         private const val RESTART_TIMEOUT_MS = 90_000L
         private const val MAX_ATTEMPTS = 3
+
+        /** A stop is worth a fresh check before it becomes a notification. */
+        private const val STOP_GRACE_MS = 2 * 60_000L
         const val ACTION_STOP = "dev.droidai.launcher.SUPERVISOR_STOP"
         const val ACTION_RESTART = "dev.droidai.launcher.SUPERVISOR_RESTART"
 
@@ -478,14 +598,17 @@ internal enum class CheckResult {
  */
 internal object SupervisorPolicy {
     enum class Verdict {
-        /** No tool installed: nothing is expected to run, so nothing is wrong. */
-        NOTHING_INSTALLED,
+        /** No background tool installed: nothing is expected to run, so nothing is wrong. */
+        NOTHING_TO_RUN,
 
-        /** A tool exists, nothing is online, and auto-start is off — say so, do not restart. */
+        /** A background tool exists, none is online, and auto-start is off — say so, do not restart. */
         NO_SERVICES_AUTOSTART_OFF,
 
-        /** A tool exists and nothing is online: worth a bounded number of restarts. */
+        /** A background tool exists and none is online: worth a bounded number of restarts. */
         NO_SERVICES,
+
+        /** Every installed background tool was stopped by the user; do not undo that. */
+        NO_SERVICES_INTENTIONAL,
 
         HEALTHY,
     }
@@ -539,15 +662,20 @@ internal object SupervisorPolicy {
 
     fun classify(
         running: Int,
+        /** Installed *background* tools, not CLI tools such as Pi and Gemini. */
         installedTools: Int,
         autoStart: Boolean,
+        /** The user stopped every installed background tool from the app. */
+        stoppedOnPurpose: Boolean = false,
     ): Verdict =
         when {
             // Online services decide first: a device can be serving from a package this
             // build does not recognise as installed, and reporting "nothing installed"
             // over a live gateway would be the same mistake in the other direction.
             running > 0 -> Verdict.HEALTHY
-            installedTools == 0 -> Verdict.NOTHING_INSTALLED
+            installedTools == 0 -> Verdict.NOTHING_TO_RUN
+            // Do not resurrect what the user deliberately stopped. Start is on the card.
+            stoppedOnPurpose -> Verdict.NO_SERVICES_INTENTIONAL
             !autoStart -> Verdict.NO_SERVICES_AUTOSTART_OFF
             else -> Verdict.NO_SERVICES
         }

@@ -2,6 +2,8 @@ package dev.droidai.launcher
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -49,6 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * Tools as tools, grouped by what the user can act on, not by our taxonomy.
@@ -111,31 +118,6 @@ private data class ToolRow(
             }
 }
 
-private val KNOWN_TOOLS =
-    listOf(
-        Triple("openclaw", "OpenClaw gateway", "agents"),
-        Triple("hermes", "Hermes Agent", "agents"),
-        Triple("pi", "Pi coding agent", "agents"),
-        Triple("nanobot", "Nanobot", "agents"),
-        Triple("ollama", "Ollama", "utilities"),
-        Triple("gemini", "Gemini CLI", "utilities"),
-        Triple("n8n", "n8n", "workflows"),
-        Triple("paperclip", "Paperclip", "workflows"),
-    )
-
-/** What each tool is for, in the words of someone who has not used it before. */
-private val TOOL_BLURB =
-    mapOf(
-        "openclaw" to "A personal agent gateway that connects your agents to chat apps.",
-        "hermes" to "Nous Research's agent, with tools and memory.",
-        "pi" to "A lightweight coding agent you can run from the terminal.",
-        "nanobot" to "A small agent runtime for scripts and tasks.",
-        "ollama" to "Runs AI models locally on this device.",
-        "gemini" to "Google's Gemini command-line assistant.",
-        "n8n" to "Automate things with workflows, like a self-hosted Zapier.",
-        "paperclip" to "A workflow canvas with a web interface.",
-    )
-
 /**
  * Where the engine says a tool lives.
  *
@@ -181,7 +163,8 @@ private fun rows(
     knownInstalled: Set<String>,
     failedTools: Set<String>,
 ): List<ToolRow> =
-    KNOWN_TOOLS.mapNotNull { (key, title, _) ->
+    ToolCatalog.entries.mapNotNull { entry ->
+        val key = entry.key
         val mine = actions.filter { it.id.startsWith("$key.") }.sortedBy { it.id }
         if (mine.isEmpty()) return@mapNotNull null
         val installed = isInstalled(snapshot, key)
@@ -210,8 +193,8 @@ private fun rows(
             )
         ToolRow(
             key = key,
-            title = title,
-            blurb = TOOL_BLURB[key] ?: mine.joinToString(" ") { it.summary },
+            title = entry.title,
+            blurb = ToolCatalog.blurb(key) ?: mine.joinToString(" ") { it.summary },
             version = Format.toolVersion(versionOf(snapshot, key)),
             installed = installed,
             issue = issueFor(key, installed, knownInstalled, failedTools),
@@ -299,6 +282,9 @@ fun PackagesScreen(
     failedTools: Set<String> = emptySet(),
     onRun: (Protocol.Action) -> Unit,
     onOpenUrl: (String) -> Unit = {},
+    /** A tool Home (or a notification) asked to show; scrolled into view once. */
+    focusTool: String? = null,
+    onFocusConsumed: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -327,6 +313,16 @@ fun PackagesScreen(
     val attentionExpanded = attentionOpen ?: true
     val installedExpanded = installedOpen ?: true
     val availableExpanded = availableOpen ?: (installed.isEmpty() && attention.isEmpty())
+
+    // A focused tool may be in a collapsed group. Expand every group first, so the card is
+    // actually composed when ToolRow asks its parent scroll container to reveal it.
+    LaunchedEffect(focusTool) {
+        if (focusTool != null) {
+            attentionOpen = true
+            installedOpen = true
+            availableOpen = true
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -357,19 +353,46 @@ fun PackagesScreen(
         }
 
         if (attention.isNotEmpty()) {
-            GroupSection("Needs attention", attention, attentionExpanded, running, onRun, onOpenUrl) {
+            GroupSection(
+                "Needs attention",
+                attention,
+                attentionExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 attentionOpen = !attentionExpanded
             }
         }
 
         if (installed.isNotEmpty()) {
-            GroupSection("Installed", installed, installedExpanded, running, onRun, onOpenUrl) {
+            GroupSection(
+                "Installed",
+                installed,
+                installedExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 installedOpen = !installedExpanded
             }
         }
 
         if (available.isNotEmpty()) {
-            GroupSection("Not installed", available, availableExpanded, running, onRun, onOpenUrl) {
+            GroupSection(
+                "Not installed",
+                available,
+                availableExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 availableOpen = !availableExpanded
             }
         }
@@ -391,6 +414,8 @@ private fun GroupSection(
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
     onOpenUrl: (String) -> Unit,
+    focusTool: String?,
+    onFocusConsumed: () -> Unit,
     onToggle: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -401,7 +426,14 @@ private fun GroupSection(
                     if (index > 0) {
                         UiDivider(Modifier.padding(horizontal = 16.dp))
                     }
-                    ToolRow(row, running, onRun, onOpenUrl)
+                    ToolRow(
+                        row = row,
+                        running = running,
+                        onRun = onRun,
+                        onOpenUrl = onOpenUrl,
+                        focused = row.key == focusTool,
+                        onFocusConsumed = onFocusConsumed,
+                    )
                 }
             }
         }
@@ -544,12 +576,15 @@ private fun SearchField(
  * the one action. State is a dot and a word — not a chip — so a list of six installed tools
  * stays quiet and the single broken one is the only red thing on the screen.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolRow(
     row: ToolRow,
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
     onOpenUrl: (String) -> Unit,
+    focused: Boolean,
+    onFocusConsumed: () -> Unit,
 ) {
     val state = row.state
     val isRunning = state.state == ToolStatePolicy.State.RUNNING
@@ -559,9 +594,24 @@ private fun ToolRow(
     // its PostgreSQL up, and starting a gateway is the recovery path.
     val primaryAllowed = row.supported && (row.blocked == null || state.primary == ToolStatePolicy.Primary.START)
     var menuOpen by remember { mutableStateOf(false) }
+    val requester = remember { BringIntoViewRequester() }
+
+    // Home and stop notifications send the user here. Scroll once, then clear the request so
+    // a later visit is not dragged back to the same card.
+    LaunchedEffect(focused) {
+        if (focused) {
+            delay(120)
+            runCatching { requester.bringIntoView() }
+            onFocusConsumed()
+        }
+    }
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .background(if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(row.title, style = MaterialTheme.typography.titleMedium)

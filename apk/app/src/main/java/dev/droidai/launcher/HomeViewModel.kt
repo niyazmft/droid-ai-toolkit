@@ -170,6 +170,19 @@ class HomeViewModel(
      * else goes straight through.
      */
     fun onRun(action: Protocol.Action) {
+        // A deliberate stop is not news, and the supervisor must not undo it. Clear the mark
+        // when a Start is requested; if that start fails, the next stopped check is news again.
+        when {
+            action.id.endsWith(".stop") -> markStopped(action.id.substringBefore('.'), true)
+            action.id.endsWith(".start") -> markStopped(action.id.substringBefore('.'), false)
+            action.id.endsWith(".uninstall") -> {
+                val tool = action.id.substringBefore('.')
+                markStopped(tool, false)
+                Prefs.setSeenOnline(Prefs.seenOnline.value - tool)
+                Prefs.setAlertedStops(Prefs.alertedStops.value - tool)
+                StopAlerts.cancel(app, tool)
+            }
+        }
         val snap = _state.value.snapshot
         val short =
             snap != null &&
@@ -207,6 +220,24 @@ class HomeViewModel(
     fun dismissFailure() {
         _state.update { it.copy(failure = null) }
         persistFailure(null)
+    }
+
+    /**
+     * Record that a tool was stopped on purpose (or that it is being started again).
+     *
+     * The supervisor reads the same preference: an intentional stop neither alerts nor gets
+     * auto-restarted, while a tool that comes back clears the mark so its next crash is news.
+     */
+    private fun markStopped(
+        tool: String,
+        byUser: Boolean,
+    ) {
+        if (tool.isBlank()) return
+        Prefs.markStoppedOnPurpose(tool, byUser)
+        // Either direction invalidates an alert for this tool: a deliberate stop is not news,
+        // and a user-requested Start is the response to the alert.
+        StopAlerts.cancel(app, tool)
+        Prefs.setAlertedStops(Prefs.alertedStops.value - tool)
     }
 
     /** Clear the n8n setup banner once the owner account exists or the user is done with it. */

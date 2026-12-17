@@ -14,10 +14,23 @@ import org.junit.Test
  */
 class SupervisorPolicyTest {
     @Test
-    fun `a phone with nothing installed is healthy, not down`() {
+    fun `a phone with no background tools has nothing to run`() {
         assertEquals(
-            SupervisorPolicy.Verdict.NOTHING_INSTALLED,
+            SupervisorPolicy.Verdict.NOTHING_TO_RUN,
             SupervisorPolicy.classify(running = 0, installedTools = 0, autoStart = true),
+        )
+    }
+
+    @Test
+    fun `a tool stopped on purpose is not a fault and is not restarted`() {
+        assertEquals(
+            SupervisorPolicy.Verdict.NO_SERVICES_INTENTIONAL,
+            SupervisorPolicy.classify(
+                running = 0,
+                installedTools = 1,
+                autoStart = true,
+                stoppedOnPurpose = true,
+            ),
         )
     }
 

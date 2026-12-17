@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -76,6 +77,9 @@ class MainActivity : ComponentActivity() {
      */
     private val notificationsGranted = MutableStateFlow(false)
 
+    /** A stopped-tool notification asked to open this tool's card. */
+    private var deepLinkTool by mutableStateOf<String?>(null)
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             Gate.refresh(this)
@@ -117,6 +121,8 @@ class MainActivity : ComponentActivity() {
         Runner.attach(this)
         Gate.refresh(this)
         refreshNotifications()
+        deepLinkTool = intent?.getStringExtra(EXTRA_TOOL)
+        Log.i(TAG, "opened with tool=${deepLinkTool ?: "-"}")
         setContent {
             val mode by Prefs.themeMode.collectAsStateWithLifecycle()
             val dark =
@@ -132,6 +138,12 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkTool = intent.getStringExtra(EXTRA_TOOL)
     }
 
     private fun applyBarAppearance(dark: Boolean) {
@@ -272,7 +284,13 @@ class MainActivity : ComponentActivity() {
                 // Runner.classify() and the gate reappears during this same run.
                 if (readyBefore) {
                     screens.SaveableStateProvider(SCREEN_HOME) {
-                        Home(vm, notifGranted, ::requestNotifications, ::requestStorage)
+                        Home(
+                            vm,
+                            notifGranted,
+                            ::requestNotifications,
+                            ::requestStorage,
+                            deepLinkTool,
+                        ) { deepLinkTool = null }
                     }
                 } else {
                     Checking()
@@ -280,7 +298,13 @@ class MainActivity : ComponentActivity() {
 
             probe == Probe.READY ->
                 screens.SaveableStateProvider(SCREEN_HOME) {
-                    Home(vm, notifGranted, ::requestNotifications, ::requestStorage)
+                    Home(
+                        vm,
+                        notifGranted,
+                        ::requestNotifications,
+                        ::requestStorage,
+                        deepLinkTool,
+                    ) { deepLinkTool = null }
                 }
             probe == Probe.DENIED ->
                 Setup(
@@ -661,3 +685,6 @@ internal const val TAG = "DroidAI"
 
 /** Key for the screens' saved state; one screen owns it today, and the name says which. */
 private const val SCREEN_HOME = "home"
+
+/** Extra on a stop-alert tap: the catalog tool whose card should open. */
+internal const val EXTRA_TOOL = "dev.droidai.launcher.TOOL"

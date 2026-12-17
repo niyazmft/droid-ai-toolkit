@@ -26,6 +26,10 @@ object Prefs {
     private const val KEY_RESTART_ATTEMPTS = "restart_attempts"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_NOTIFICATION_ASKED = "notification_asked"
+    private const val KEY_STOP_ALERTS = "stop_alerts"
+    private const val KEY_STOPPED_ON_PURPOSE = "stopped_on_purpose"
+    private const val KEY_SEEN_ONLINE = "seen_online"
+    private const val KEY_ALERTED_STOPS = "alerted_stops"
 
     /** Theme overrides. Both palettes are designed, so this is a real choice, not a fallback. */
     const val THEME_SYSTEM = "system"
@@ -110,6 +114,29 @@ object Prefs {
      */
     val notificationAsked = MutableStateFlow(false)
 
+    /** Tell the user when a background tool stops by itself. On by default. */
+    val stopAlerts = MutableStateFlow(true)
+
+    /**
+     * Tools the user stopped from the app.
+     *
+     * The supervisor must not alert about these, and must not auto-restart them. The mark is
+     * cleared when the tool is seen online or the user starts it again, so a later crash is
+     * still news.
+     */
+    val stoppedOnPurpose = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * The last set of service tools the supervisor saw online.
+     *
+     * This is the baseline for "it was up, and now it is not". Persisted so a supervisor
+     * restart does not turn every currently-stopped tool into a fresh alert.
+     */
+    val seenOnline = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Tools already alerted for the current stop, so one stop produces one notification. */
+    val alertedStops = MutableStateFlow<Set<String>>(emptySet())
+
     /**
      * When the boot restore was last proven to work, 0 if it has never run.
      *
@@ -138,6 +165,10 @@ object Prefs {
         themeMode.value = prefs.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
         notificationAsked.value = prefs.getBoolean(KEY_NOTIFICATION_ASKED, false)
         bootTestedAt.value = prefs.getLong(KEY_BOOT_TESTED_AT, 0L)
+        stopAlerts.value = prefs.getBoolean(KEY_STOP_ALERTS, true)
+        stoppedOnPurpose.value = prefs.getStringSet(KEY_STOPPED_ON_PURPOSE, emptySet())?.toSet() ?: emptySet()
+        seenOnline.value = prefs.getStringSet(KEY_SEEN_ONLINE, emptySet())?.toSet() ?: emptySet()
+        alertedStops.value = prefs.getStringSet(KEY_ALERTED_STOPS, emptySet())?.toSet() ?: emptySet()
     }
 
     fun setRestartAttempts(value: Int) {
@@ -209,5 +240,34 @@ object Prefs {
         if (notificationAsked.value) return
         notificationAsked.value = true
         store?.edit()?.putBoolean(KEY_NOTIFICATION_ASKED, true)?.apply()
+    }
+
+    fun setStopAlerts(value: Boolean) {
+        if (stopAlerts.value == value) return
+        stopAlerts.value = value
+        store?.edit()?.putBoolean(KEY_STOP_ALERTS, value)?.apply()
+    }
+
+    fun markStoppedOnPurpose(
+        tool: String,
+        byUser: Boolean,
+    ) {
+        if (tool.isBlank()) return
+        val next = if (byUser) stoppedOnPurpose.value + tool else stoppedOnPurpose.value - tool
+        if (next == stoppedOnPurpose.value) return
+        stoppedOnPurpose.value = next
+        store?.edit()?.putStringSet(KEY_STOPPED_ON_PURPOSE, next)?.apply()
+    }
+
+    fun setSeenOnline(value: Set<String>) {
+        if (seenOnline.value == value) return
+        seenOnline.value = value
+        store?.edit()?.putStringSet(KEY_SEEN_ONLINE, value)?.apply()
+    }
+
+    fun setAlertedStops(value: Set<String>) {
+        if (alertedStops.value == value) return
+        alertedStops.value = value
+        store?.edit()?.putStringSet(KEY_ALERTED_STOPS, value)?.apply()
     }
 }

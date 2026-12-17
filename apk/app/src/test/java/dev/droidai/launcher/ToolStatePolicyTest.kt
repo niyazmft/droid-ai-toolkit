@@ -126,4 +126,29 @@ class ToolStatePolicyTest {
         assertEquals(ToolStatePolicy.State.RUNNING, v.state)
         assertEquals(ToolStatePolicy.Primary.MANAGE, v.primary)
     }
+
+    @Test
+    fun `online tools require every process in the group, including the n8n proxy`() {
+        val both =
+            listOf(
+                service("n8n"),
+                service("n8n-proxy", tool = "n8n", internal = true),
+            )
+        assertEquals(setOf("n8n"), ToolStatePolicy.onlineTools(both))
+
+        val proxyDown =
+            listOf(
+                service("n8n"),
+                service("n8n-proxy", status = "stopped", tool = "n8n", internal = true),
+            )
+        assertEquals(emptySet<String>(), ToolStatePolicy.onlineTools(proxyDown))
+    }
+
+    @Test
+    fun `unknown PM2 processes do not become alertable tools`() {
+        assertEquals(
+            emptySet<String>(),
+            ToolStatePolicy.onlineTools(listOf(service("some-other-service"))),
+        )
+    }
 }

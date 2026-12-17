@@ -11,18 +11,18 @@ import org.junit.Test
  * tempting one — staying silent until the first install, which leaves a tool installed from the
  * Termux menu unwatched until the app is next opened.
  *
- * This pins the middle: run always, and treat "nothing installed" as healthy.
+ * This pins the middle: run always, and treat "nothing to run" as healthy.
  */
 class SupervisorStartPolicyTest {
     @Test
     fun `an empty device is never a fault, whatever the auto-start setting is`() {
         // autoStart cannot make an empty device unhealthy: there is nothing to restart.
         assertEquals(
-            SupervisorPolicy.Verdict.NOTHING_INSTALLED,
+            SupervisorPolicy.Verdict.NOTHING_TO_RUN,
             SupervisorPolicy.classify(running = 0, installedTools = 0, autoStart = true),
         )
         assertEquals(
-            SupervisorPolicy.Verdict.NOTHING_INSTALLED,
+            SupervisorPolicy.Verdict.NOTHING_TO_RUN,
             SupervisorPolicy.classify(running = 0, installedTools = 0, autoStart = false),
         )
     }

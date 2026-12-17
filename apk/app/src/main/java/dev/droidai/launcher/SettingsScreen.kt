@@ -64,6 +64,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val autoStart by Prefs.autoStartGateway.collectAsStateWithLifecycle()
     val supervisorOn by Prefs.supervisorEnabled.collectAsStateWithLifecycle()
+    val stopAlerts by Prefs.stopAlerts.collectAsStateWithLifecycle()
     val confirmRemove by Prefs.confirmRemove.collectAsStateWithLifecycle()
     val retainRaw by Prefs.retainRaw.collectAsStateWithLifecycle()
     val themeMode by Prefs.themeMode.collectAsStateWithLifecycle()
@@ -120,6 +121,15 @@ fun SettingsScreen(
                     onClick = onRequestNotifications,
                 )
             }
+            // A stop alert is separate from auto-restart: knowing is useful even when the app
+            // should not start things behind the user's back. It has no effect while the
+            // supervisor is off, so it is disabled with it.
+            SwitchRow(
+                title = stringResource(R.string.settings_tell_me_when_a_tool_stops),
+                subtitle = stringResource(R.string.settings_one_alert_after_a_short_wait_off),
+                checked = stopAlerts,
+                enabled = supervisorOn,
+            ) { Prefs.setStopAlerts(it) }
             // The old label promised the wrong scope and the wrong condition: the toggle runs
             // `service.resurrect` → `pm2 resurrect`, which restores *every* process in the dump,
             // and it only fires when *nothing* is online (SupervisorPolicy returns HEALTHY as

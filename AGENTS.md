@@ -15,7 +15,7 @@ pnpm install               # Install linter deps (pnpm@10.32.1 enforced via pack
 pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint → compat → action specs → shellcheck (read-only)
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
-(cd apk && ./gradlew :app:testDebugUnitTest)     # 91 JVM tests (pure logic: parsers, policies)
+(cd apk && ./gradlew :app:testDebugUnitTest)     # 105 JVM tests (pure logic: parsers, policies)
 bash tests/run.sh                                # Engine tests: 21 scripts, 305 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
@@ -677,7 +677,7 @@ asset). Facts that matter when touching it:
 - **Do not market the app as F-Droid-installable until the MR is merged** and the package appears
   in the repo. README says "sideload the release APK" for that reason.
 
-### Tool cards control services (v0.1.2, R7.1–R7.3)
+### Tool cards, Home, and stop alerts (v0.1.2, R7.1–R7.5)
 
 A stopped tool used to have no Start button: the app called only `service.resurrect`, and a
 card's primary action was the first non-destructive catalog entry ("Update"). The cards now
@@ -693,9 +693,29 @@ with an engine-supplied URL, **Manage** for an agent, **Update** for an installe
   keyed by tool (`n8n` URL + optional setup password, `paperclip` loopback URL). The app must
   not infer addresses.
 - `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux"; a stopped card's
-  primary is Start. `HomeSummary` still needs the corresponding mixed-state change (R7.4).
+  primary is Start.
+- **Home is stateful now, not a count of online processes.** It derives the same state per
+  installed tool, shows a **Stopped** section with a Start button, groups running processes by
+  tool (n8n + proxy is one row), keeps command-line tools under "Installed" with "Ready", and
+  opens the tool's card when a row is tapped. One stopped tool makes the headline button
+  "Start OpenClaw"; several make it "Review tools". "Restart all tools" is secondary.
+- **Stop alerts** are a separate dismissible notification (`StopAlerts`, channel
+  `tool_stopped`), not the quiet persistent supervisor one. `StopAlertPolicy` (tested) starts a
+  2-minute grace when a tool seen online goes down, alerts once if it is still down, and
+  suppresses a tool the user stopped from the app. `Prefs.stoppedOnPurpose` also prevents the
+  supervisor's auto-restart from undoing a deliberate Stop. The supervisor check is still
+  event-driven (unlock/screen-on), plus one delayed retry at service start when the app's probe
+  took the transport.
+- Tapping the alert opens `MainActivity` with `EXTRA_TOOL`; Home switches to Tools and
+  PackagesScreen scrolls to that card. The extra is cleared only when the card is composed and
+  scrolled, not by a timer in Home — the startup probe can recompose Home and restore its tab.
 - Verified on y6 (OpenClaw 2026.9.3, armv8l): Stop from the card → "Stopped" + Start →
-  Start → running again, with the post-run refresh updating the card.
+  Start from Home → running; Home says "1 tool running", "1 running, 1 stopped" or
+  "Nothing is running" truthfully; running row opens the card; deep link opens Tools; an
+  intentional Stop leaves the supervisor at "Stopped by you" with no alert after the grace.
+  The unexpected-stop alert path is covered by `StopAlertPolicyTest`; a device E2E for it was
+  not completed because the only service tool on y6 would be auto-restarted (and Termux was
+  running a user agent session, so injecting a shell stop was unsafe).
 
 ### UI map (v0.1.0) — the shape the owner settled on
 
@@ -706,10 +726,12 @@ with an engine-supplied URL, **Manage** for an agent, **Update** for an installe
   Settings lit because it is reached from there).
 - **No back arrows.** The footer is the visible way to move; the system Back still pops. A back
   arrow was tried and removed as redundant — do not reintroduce one.
-- Screens: **Home** (verdict + *Running now* with memory/restarts + *Installed* + recommended
-  tool when empty), **Tools** (catalog cards), **Device** (`About this phone`: facts, installed
-  software, memory/swap chart), **Settings** (Startup & services → Termux & safety → Diagnostics
-  → Appearance → Version), **Raw Output** (under Settings → Diagnostics).
+- Screens: **Home** (truthful verdict + *Stopped* with Start + *Running now* grouped by tool +
+  *Installed* for command-line tools + recommended tool when empty), **Tools** (catalog cards,
+  with Start/Open/Manage controls), **Device** (`About this phone`: facts, installed software,
+  memory/swap chart), **Settings** (Startup & services — including "Tell me when a tool stops" —
+  → Termux & safety → Diagnostics → Appearance → Version), **Raw Output** (under Settings →
+  Diagnostics).
 - `Advanced` no longer exists. Its contents were re-homed: services → Home, Termux & safety +
   Diagnostics → Settings, device facts → Device.
 

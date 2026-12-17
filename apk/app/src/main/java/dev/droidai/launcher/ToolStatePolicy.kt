@@ -34,7 +34,7 @@ internal object ToolStatePolicy {
     data class View(
         val state: State,
         val primary: Primary,
-        val serviceName: String?,
+        val serviceName: String,
         val url: String?,
         val setupPassword: String?,
         val memMb: Int,
@@ -44,6 +44,20 @@ internal object ToolStatePolicy {
     /** The catalog tool a PM2 process belongs to, with the pre-`tool` field fallback. */
     fun toolOf(service: Protocol.Service): String =
         service.tool ?: if (service.name.startsWith("n8n")) "n8n" else service.name
+
+    /**
+     * Tools whose process group is entirely online.
+     *
+     * A tool is not "up" while the n8n proxy is stopped, because Open would land on a 502.
+     * Unknown PM2 processes are ignored: this set drives alerts, and there is no card to
+     * send the user to for them.
+     */
+    fun onlineTools(services: List<Protocol.Service>): Set<String> =
+        services
+            .groupBy(::toolOf)
+            .filter { (tool, group) ->
+                tool in SERVICE_TOOLS && group.isNotEmpty() && group.all { it.status == "online" }
+            }.keys
 
     fun view(
         key: String,
