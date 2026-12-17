@@ -31,6 +31,57 @@ step_hermes_repair() {
     _hermes_cli_smoke_test
 }
 
+# step_hermes_install -- install when absent, repair when present.
+#
+# The app has one primary action per tool, labelled "Install" on an empty device and
+# "Repair" once Hermes exists. This does the same dispatch the TUI's menu does, so the
+# app can install Hermes on a fresh device without a second card; update/reinstall stay
+# in the TUI because they need a choice (and update pulls upstream).
+step_hermes_install() {
+    local state
+    state=$(_detect_hermes_state)
+    case "$state" in
+        yes)
+            echo "Hermes is present — repairing"
+            step_hermes_repair "$@"
+            ;;
+        partial)
+            # The TUI's [F] Fix path: cheap repair, then the full installer if the venv
+            # is not recoverable. That is what "Repair" means on a broken install.
+            echo "Hermes is partially installed — running the full fix"
+            _hermes_run_mode fix
+            ;;
+        *)
+            echo "Hermes is not installed — running the installer"
+            _hermes_run_mode install
+            ;;
+    esac
+}
+
+# step_hermes_update -- update an existing, healthy install.
+#
+# The update body (git pull, Termux-fix re-apply, dependency refresh from the wheel
+# cache, PM2 restart) is _hermes_run_mode update, shared with the TUI. A partial
+# checkout goes to Repair, which is the cheap path.
+step_hermes_update() {
+    local state
+    state=$(_detect_hermes_state)
+    case "$state" in
+        yes)
+            echo "updating Hermes"
+            _hermes_run_mode update
+            ;;
+        partial)
+            echo "Hermes is partially installed — use the Repair action"
+            return 1
+            ;;
+        *)
+            echo "Hermes is not installed — use the Install action"
+            return 1
+            ;;
+    esac
+}
+
 # step_hermes_pm2 -- restart the gateway.
 #
 # `--interpreter bash` is mandatory: the hermes binary is a bash script, and PM2
@@ -73,6 +124,10 @@ step_hermes_pm2() {
 # Removing the directory without stopping the process first leaves PM2 resurrecting a
 # dead path on every boot.
 step_hermes_uninstall() {
+    # Exact name / bin path: the engine's own argv contains "hermes.uninstall", so a
+    # broad `pkill -f hermes` would kill this run.
+    pkill -9 -x hermes 2>/dev/null || true
+    pkill -9 -f 'bin/hermes' 2>/dev/null || true
     if command -v pm2 >/dev/null 2>&1 && [ -f "$HOME/.pm2/pm2.pid" ]; then
         pm2 delete hermes >/dev/null 2>&1 || true
         pm2 save >/dev/null 2>&1 || true
@@ -83,11 +138,15 @@ step_hermes_uninstall() {
         *) echo "refusing to remove an unexpected path"; return 1 ;;
     esac
 
-    if [ -d "$HOME/.hermes" ]; then
-        rm -rf "$HOME/.hermes" && echo "removed $HOME/.hermes"
+    if [ -d "$HOME/.hermes" ] || [ -e "$HOME/.local/bin/hermes" ]; then
+        rm -rf "$HOME/.hermes" "$HOME/.local/bin/hermes" \
+            && echo "removed ~/.hermes and ~/.local/bin/hermes"
     else
         echo "already absent: $HOME/.hermes"
     fi
+    # The PATH export outlives the directory; the TUI has always cleaned it, and a
+    # stale line in ~/.bashrc is a broken tool on every new shell.
+    _remove_hermes_bashrc_path 2>/dev/null || true
 
     # Same reason as step_uninstall_tool: a stale "install: ok" checkpoint would skip the
     # reinstall and fail at verify.

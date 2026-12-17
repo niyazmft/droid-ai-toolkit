@@ -63,6 +63,34 @@ step_remove_path() {
     fi
 }
 
+# step_remove_dir <step-json> -- rm -rf one directory, refusing anything outside Termux.
+#
+# Separate from step_remove_path because that one uses `rm -f` (files and symlinks);
+# `rm -f` on a directory fails. Used for tool data such as ~/.pi.
+step_remove_dir() {
+    local step="$1" path
+    path=$(printf '%s' "$step" | jq -r '.args.path // empty')
+    if [ -z "$path" ]; then
+        echo "step_remove_dir: missing args.path"
+        return 1
+    fi
+
+    path=${path//\$PREFIX/$PREFIX}
+    path=${path//\$HOME/$HOME}
+    path=${path/#\~/$HOME}
+
+    case "$path" in
+        "$HOME"/*|"$PREFIX"/*|/data/data/com.termux/*) ;;
+        *) echo "refusing to remove outside Termux: $path"; return 1 ;;
+    esac
+
+    if [ -d "$path" ]; then
+        rm -rf -- "$path" && echo "removed $path"
+    else
+        echo "already absent: $path"
+    fi
+}
+
 # step_pkg_install <step-json> -- apt packages, non-interactive.
 step_pkg_install() {
     local step="$1" pkg

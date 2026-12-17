@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "paperclip.start",
+  "title": "Start Paperclip",
+  "summary": "Make sure PostgreSQL is up, then start the Paperclip server under PM2 and verify it is online. Does not re-apply patches (use Repair for that).",
+  "category": "workflows",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "start", "title": "Start PostgreSQL and Paperclip", "run": "step_paperclip_start" },
+    { "id": "verify", "title": "Verify", "run": "step_paperclip_verify" }
+  ]
+}

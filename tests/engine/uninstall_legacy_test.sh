@@ -15,12 +15,14 @@ t_begin "engine: uninstall a legacy-layout tool"
 t_init
 trap t_cleanup EXIT
 
-# tool_project.sh needs tool_dir (paths), state_dir and TERMUX_BIN.
+# tool_project.sh needs tool_dir (now in core/pnpm.sh), state_dir and TERMUX_BIN.
 export TERMUX_BIN="$HOME/bin"
 mkdir -p "$TERMUX_BIN" "$HOME/.local/share/pnpm/tools"
 
 # shellcheck source=lib/state.sh
 . "$REPO_ROOT/lib/state.sh"
+# shellcheck source=lib/core/pnpm.sh
+. "$REPO_ROOT/lib/core/pnpm.sh"
 # shellcheck source=lib/steps/tool_project.sh
 . "$REPO_ROOT/lib/steps/tool_project.sh"
 

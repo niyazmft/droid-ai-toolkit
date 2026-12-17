@@ -7,25 +7,27 @@
 #   paperclip-ui-dist-v0.3.1.tar.gz (UI dist assets)
 #
 # Falls back to ~/assets/ if download fails (for offline/rsync installs).
-# Build tarballs locally: bash build_paperclip_dist.sh
+# Build tarballs locally: bash scripts/build_paperclip_dist.sh
 # Termux dynamically exports $PREFIX. Fallback just in case.
 PREFIX=${PREFIX:-"/data/data/com.termux/files/usr"}
 
 set -euo pipefail
 cd "$HOME" || exit 1
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-# --- Get latest release tag ---
-LATEST_TAG=""
-if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    echo -e "\033[0;34m[INFO]\033[0m Fetching latest release tag from GitHub..."
-    LATEST_TAG=$(curl -s "https://api.github.com/repos/niyazmft/droid-ai-toolkit/releases/latest" | jq -r .tag_name)
-    if [ -n "$LATEST_TAG" ]; then
-        echo -e "\033[0;32m[PASS]\033[0m Using latest release tag: $LATEST_TAG"
-    else
-        echo -e "\033[0;33m[WARN]\033[0m Could not fetch latest release tag. Falling back to hardcoded v1.15.3."
-    fi
-fi
-TOOLKIT_VERSION=${LATEST_TAG:-"v1.15.3"} # Fallback to last known good version
+# The clone and the two prebuilt tarballs must describe the same Paperclip release.
+# The repo's v0.3.1 tag is 63c62e3 (2026-03-12); cloning HEAD instead gives a much
+# newer dependency tree than the v0.3.1 dist assets and is not a valid install.
+PAPERCLIP_TAG="v0.3.1"
+DIST_VERSION="$PAPERCLIP_TAG"
+
+# The Paperclip v0.3.1 dist tarballs are release assets, not part of the APK
+# release. The newest toolkit releases carry only the APK, so asking for the
+# latest release downloads a 404. v1.12.1 is the last release with the pair
+# this script expects. Update this tag only when a newer release carries them.
+#   paperclip-dist-v0.3.1.tar.gz
+#   paperclip-ui-dist-v0.3.1.tar.gz
+TOOLKIT_VERSION="v1.12.1"
 
 PASS=0; FAIL=0
 pass() { echo -e "\033[0;32m[PASS]\033[0m $1"; PASS=$((PASS+1)); }
@@ -75,13 +77,18 @@ pass "Memory guard set (1024MB heap, serial pnpm)"
 # ══════════════════════════════════════════════════════════════
 info "Step 3: Cloning Paperclip repository..."
 rm -rf "$HOME/paperclip"
-if git clone --depth 1 https://github.com/paperclipai/paperclip.git "$HOME/paperclip"; then
-    pass "Clone OK"
+if git clone --depth 1 --branch "$PAPERCLIP_TAG" https://github.com/paperclipai/paperclip.git "$HOME/paperclip"; then
+    pass "Clone OK ($PAPERCLIP_TAG)"
 else
-    fail "Clone failed (network?)"
+    fail "Clone failed for $PAPERCLIP_TAG (network?)"
     exit 1
 fi
 cd "$HOME/paperclip" || exit 1
+CLONED_TAG=$(git describe --tags --exact-match HEAD 2>/dev/null || true)
+if [ "$CLONED_TAG" != "$PAPERCLIP_TAG" ]; then
+    fail "checkout is $CLONED_TAG, not exactly $PAPERCLIP_TAG"
+    exit 1
+fi
 
 # ══════════════════════════════════════════════════════════════
 # Step 4: Pre-install patches
@@ -98,8 +105,29 @@ fi
 if [ -f server/package.json ]; then
     jq 'del(.dependencies["embedded-postgres"])' server/package.json > tmp.json && mv tmp.json server/package.json
 fi
-if [ -f pnpm-lock.yaml ] && grep -q "embedded-postgres" pnpm-lock.yaml; then
-    rm -f pnpm-lock.yaml
+# Prefer the sanitized lockfile built from this exact tag. It was generated after
+# these same patches, so --frozen-lockfile can skip the expensive graph resolution
+# that was killing Termux on 8x. Fall back to resolving only when the asset is
+# missing (for example a standalone downloaded copy of this script).
+LOCKFILE_SRC=""
+for candidate in \
+    "${SCRIPT_DIR}/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "${TOOLKIT_DIR:-}/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/droid-ai-toolkit/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/paperclip-lock-${PAPERCLIP_TAG}.yaml"; do
+    [ -n "$candidate" ] && [ -f "$candidate" ] && { LOCKFILE_SRC="$candidate"; break; }
+done
+if [ -n "$LOCKFILE_SRC" ]; then
+    cp "$LOCKFILE_SRC" pnpm-lock.yaml
+    LOCKFILE_ARGS="--frozen-lockfile"
+    pass "Using frozen lockfile from $LOCKFILE_SRC"
+else
+    if [ -f pnpm-lock.yaml ] && grep -q "embedded-postgres" pnpm-lock.yaml; then
+        rm -f pnpm-lock.yaml
+    fi
+    LOCKFILE_ARGS="--no-frozen-lockfile"
+    warn "Sanitized lockfile not found; pnpm will resolve the tree (higher memory)"
 fi
 export SHARP_IGNORE_GLOBAL_LIBVIPS=1
 # Stub ensure-plugin-build-deps.mjs — it throws if typescript/tsc is absent.
@@ -118,15 +146,21 @@ pass "Patches applied"
 # ══════════════════════════════════════════════════════════════
 info "Step 5: Installing dependencies..."
 # Free memory before pnpm install to prevent Android LMK kill
-info "Freeing memory before install..."
-pkill -f "pm2" 2>/dev/null || true
-pkill -f "node.*n8n" 2>/dev/null || true
-sleep 1
+info "Preparing for install..."
+# Do NOT kill pm2 or unrelated node processes. PM2 is shared: killing the daemon
+# stops Hermes (and any OpenClaw/n8n still running), which is the exact failure the
+# toolkit's own install path was fixed to avoid. Memory is the caller's job; the
+# build is capped at 1024 MB below. Remove only a stale Paperclip entry, never the
+# daemon.
+if command -v pm2 >/dev/null 2>&1; then
+    pm2 delete paperclip >/dev/null 2>&1 || true
+fi
+sync 2>/dev/null || true
 PNPM_STORE=$(pnpm store path 2>/dev/null || echo "")
-if [ -z "$PNPM_STORE" ] || [ ! -d "$PNPM_STORE" ] || [ "$(find "$PNPM_STORE" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" -lt 10 ]; then
-    PNPM_INSTALL_FLAGS="--no-frozen-lockfile --ignore-scripts --production"
-else
-    PNPM_INSTALL_FLAGS="--prefer-offline --ignore-scripts --production"
+PNPM_INSTALL_FLAGS="$LOCKFILE_ARGS --ignore-scripts --production"
+if [ -n "$PNPM_STORE" ] && [ -d "$PNPM_STORE" ] \
+   && [ "$(find "$PNPM_STORE" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" -ge 10 ]; then
+    PNPM_INSTALL_FLAGS="$PNPM_INSTALL_FLAGS --prefer-offline"
 fi
 rm -f install.log; touch install.log
 EXIT=0
@@ -247,15 +281,20 @@ fi
 # ══════════════════════════════════════════════════════════════
 # Step 7: Source selection — local assets or GitHub download
 # ══════════════════════════════════════════════════════════════
-DIST_VERSION="v0.3.1"
 ASSET_SOURCE=""
 if [ -f "$HOME/assets/paperclip-dist-${DIST_VERSION}.tar.gz" ] && [ -f "$HOME/assets/paperclip-ui-dist-${DIST_VERSION}.tar.gz" ]; then
     echo ""
     echo -e "\033[1;36m  Paperclip prebuilt assets found\033[0m"
     echo -e "  1) Use local assets from ~/assets/"
     echo -e "  2) Download from GitHub releases"
-    echo -ne "\033[1;33m>> Select option [1-2]: \033[0m"
-    read -r ASSET_CHOICE
+    if [ -t 0 ]; then
+        echo -ne "\033[1;33m>> Select option [1-2]: \033[0m"
+        read -r ASSET_CHOICE
+    else
+        # API path: stdin is /dev/null, and a failing `read` under set -e would
+        # abort. The files are already here, so use them.
+        ASSET_CHOICE="1"
+    fi
     case "$ASSET_CHOICE" in
         2) ASSET_SOURCE="github"; info "Will download from GitHub releases" ;;
         *) ASSET_SOURCE="local"; info "Will use local ~/assets/" ;;
@@ -302,7 +341,7 @@ if [ "$DIST_OK" != true ]; then fail "Could not get prebuilt dist tarball. Canno
 
 # ══════════════════════════════════════════════════════════════
 # Step 8b: Revert workspace package exports to src/ for CLI (tsx) compatibility
-# build_paperclip_dist.sh patches package.json exports from src/*.ts -> dist/*.js.
+# scripts/build_paperclip_dist.sh patches package.json exports from src/*.ts -> dist/*.js.
 # The prebuilt dist tarball carries these patched files. But the CLI runs TypeScript
 # source via tsx and needs src/ exports to see all latest APIs (e.g. anchorSnapshotToSelector).
 # The server dist/index.js uses self-contained compiled code and is unaffected.
@@ -389,9 +428,11 @@ else
 fi
 
 # ══════════════════════════════════════════════════════════════
-# Step 10: Stub sqlite3 (can't compile native module on Android)
+# Step 10: Stub modules that Android cannot build
 # ══════════════════════════════════════════════════════════════
-info "Step 10: Stubbing sqlite3 native module..."
+info "Step 10: Stubbing unsupported modules..."
+# v0.3.1 has no sqlite3 dependency, so this must not be the gate for the
+# embedded-postgres and vite stubs. Each module is handled independently.
 SQLITE3_DIR="$HOME/paperclip/node_modules/.pnpm/sqlite3@5.1.7/node_modules/sqlite3"
 if [ -d "$SQLITE3_DIR" ]; then
     mkdir -p "$SQLITE3_DIR/build" "$SQLITE3_DIR/lib"
@@ -411,29 +452,34 @@ module.exports.Database = Database;
 JSEOF
     cp "$SQLITE3_DIR/lib/sqlite3.js" "$SQLITE3_DIR/index.js"
     cp "$SQLITE3_DIR/lib/sqlite3.js" "$SQLITE3_DIR/build/node_sqlite3.node"
-    # Also stub embedded-postgres (not supported on Android)
-    EMBED_DIR="$HOME/paperclip/node_modules/.pnpm/embedded-postgres@18.1.0-beta.16/node_modules/embedded-postgres"
-    if [ -d "$EMBED_DIR" ]; then
-        mkdir -p "$HOME/paperclip/node_modules/embedded-postgres"
-        cat > "$HOME/paperclip/node_modules/embedded-postgres/package.json" << 'EMBEOF'
+    pass "sqlite3 stubbed"
+else
+    info "sqlite3 is not in this dependency tree; skipping its stub"
+fi
+
+# Also stub embedded-postgres (not supported on Android). It remains a CLI
+# dependency even though the server uses external PostgreSQL.
+EMBED_DIR="$HOME/paperclip/node_modules/.pnpm/embedded-postgres@18.1.0-beta.16/node_modules/embedded-postgres"
+if [ -d "$EMBED_DIR" ]; then
+    mkdir -p "$HOME/paperclip/node_modules/embedded-postgres"
+    cat > "$HOME/paperclip/node_modules/embedded-postgres/package.json" << 'EMBEOF'
 {"name":"embedded-postgres","version":"0.0.0","main":"./stub.js","type":"commonjs"}
 EMBEOF
-        cat > "$HOME/paperclip/node_modules/embedded-postgres/stub.js" << 'STUBEOF'
+    cat > "$HOME/paperclip/node_modules/embedded-postgres/stub.js" << 'STUBEOF'
 module.exports = class EmbeddedPostgres { start() { return Promise.resolve(); } stop() { return Promise.resolve(); } };
 STUBEOF
-    fi
-    # Also stub vite (devDependency missing due to --production, but imported by server/src/app.ts)
-    mkdir -p "$HOME/paperclip/node_modules/vite"
-    cat > "$HOME/paperclip/node_modules/vite/package.json" << 'VITEOF'
+    pass "embedded-postgres stubbed"
+fi
+
+# Vite is a devDependency missing under --production but imported by the server.
+mkdir -p "$HOME/paperclip/node_modules/vite"
+cat > "$HOME/paperclip/node_modules/vite/package.json" << 'VITEOF'
 {"name":"vite","version":"5.0.0","main":"./index.js","type":"commonjs"}
 VITEOF
-    cat > "$HOME/paperclip/node_modules/vite/index.js" << 'VITESTUBEOF'
+cat > "$HOME/paperclip/node_modules/vite/index.js" << 'VITESTUBEOF'
 module.exports = { createServer: async () => ({ middlewares: (req,res,next)=>next(), listen: async ()=>{} }) };
 VITESTUBEOF
-    pass "sqlite3, embedded-postgres, and vite stubbed"
-else
-    warn "sqlite3 package not found — may already be stubbed"
-fi
+pass "vite stubbed"
 
 # ══════════════════════════════════════════════════════════════
 # Step 11: Start PostgreSQL + create DB
@@ -512,6 +558,9 @@ mkdir -p "$HOME/paperclip/config" "$HOME/paperclip/instances/default/secrets"
 od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$HOME/paperclip/instances/default/secrets/master.key"
 AUTH_SECRET="paperclip-dev-$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
 JWT_SECRET="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+INSTANCE="$HOME/paperclip/instances/default"
+mkdir -p "$INSTANCE/logs" "$INSTANCE/secrets" "$INSTANCE/data/storage"
+UPDATED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 cat > "$HOME/paperclip/config/paperclip.env" <<EOF
 DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip
 PORT=3100
@@ -534,23 +583,56 @@ module.exports = {
       DATABASE_URL: 'postgres://paperclip:paperclip@localhost:5432/paperclip',
       NODE_OPTIONS: '--max-old-space-size=1024',
       PAPERCLIP_HOME: '${HOME}/paperclip',
+      PAPERCLIP_INSTANCE_ID: 'default',
       NODE_ENV: 'production',
-      PAPERCLIP_MIGRATION_AUTO_APPLY: 'true'
+      PAPERCLIP_MIGRATION_AUTO_APPLY: 'true',
+      PAPERCLIP_AGENT_JWT_SECRET: '${JWT_SECRET}',
+      BETTER_AUTH_SECRET: '${AUTH_SECRET}'
     }
   }]
 };
 EOF
-# Write config to BOTH ~/paperclip/ (server) and ~/.paperclip/ (CLI default home)
-# so that 'pnpm paperclipai run' resolves external PostgreSQL on port 5432.
-# Always overwrite — the CLI may have auto-generated an embedded-postgres config
-# on first run before our installer could write the correct external postgres config.
-# Note: we include $meta and logging so the CLI 'onboard' command considers it valid.
-# shellcheck disable=SC2016
-PAPERCLIP_CFG_JSON='{"$meta":{"version":"1"},"logging":{"type":"file","dir":"logs"},"database":{"mode":"postgres","connectionString":"postgres://paperclip:paperclip@localhost:5432/paperclip"},"server":{"bind":"loopback","host":"127.0.0.1","port":3100,"allowedHostnames":["127.0.0.1","localhost"]}}'
+# v0.3.1's config schema: $meta.version is the number 1 and needs updatedAt/source;
+# logging uses mode/logDir; server uses deploymentMode/exposure, not bind.
+PAPERCLIP_CFG_JSON=$(jq -n \
+    --arg updated "$UPDATED_AT" \
+    --arg db "postgres://paperclip:paperclip@localhost:5432/paperclip" \
+    --arg logs "$HOME/paperclip/instances/default/logs" \
+    --arg storage "$HOME/paperclip/instances/default/data/storage" \
+    --arg key "$HOME/paperclip/instances/default/secrets/master.key" \
+    '{
+        "$meta": { version: 1, updatedAt: $updated, source: "configure" },
+        database: { mode: "postgres", connectionString: $db },
+        logging: { mode: "file", logDir: $logs },
+        server: {
+            deploymentMode: "local_trusted",
+            exposure: "private",
+            host: "127.0.0.1",
+            port: 3100,
+            allowedHostnames: ["127.0.0.1", "localhost"],
+            serveUi: true
+        },
+        auth: { baseUrlMode: "auto", disableSignUp: false },
+        storage: { provider: "local_disk", localDisk: { baseDir: $storage } },
+        secrets: {
+            provider: "local_encrypted",
+            strictMode: false,
+            localEncrypted: { keyFilePath: $key }
+        }
+    }')
 for cfg_dir in "$HOME/paperclip/instances/default" "$HOME/.paperclip/instances/default"; do
-    mkdir -p "$cfg_dir/secrets"
+    mkdir -p "$cfg_dir/secrets" "$cfg_dir/logs"
     echo "$PAPERCLIP_CFG_JSON" > "$cfg_dir/config.json"
-    echo -e "DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip\nNODE_ENV=production\nPAPERCLIP_MIGRATION_AUTO_APPLY=true" > "$cfg_dir/.env"
+    cat > "$cfg_dir/.env" <<EOF
+DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip
+NODE_ENV=production
+PAPERCLIP_MIGRATION_AUTO_APPLY=true
+PAPERCLIP_AGENT_JWT_SECRET=${JWT_SECRET}
+BETTER_AUTH_SECRET=${AUTH_SECRET}
+NODE_OPTIONS=--max-old-space-size=1024
+PAPERCLIP_HOME=${HOME}/paperclip
+PAPERCLIP_INSTANCE_ID=default
+EOF
     [ ! -f "$cfg_dir/secrets/master.key" ] && \
         od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$cfg_dir/secrets/master.key"
 done

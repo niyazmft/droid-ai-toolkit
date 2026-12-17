@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "openclaw.stop",
+  "title": "Stop OpenClaw",
+  "summary": "Stop the gateway and save the stopped state, so a reboot does not bring it back. The install and its data are kept.",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop the gateway", "run": "step_pm2_stop",
+      "args": { "name": "openclaw" } }
+  ]
+}

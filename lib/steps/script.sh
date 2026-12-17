@@ -16,6 +16,18 @@ step_run_script() {
         echo "step_run_script: missing args.script"
         return 1
     fi
+    # The app provisions a checkout and runs every spec from it, so a repo-relative
+    # script must resolve against that checkout, not against $HOME.
+    # shellcheck disable=SC2016  # matching a literal $TOOLKIT_DIR is the point
+    case "$script" in
+        *'$TOOLKIT_DIR'*)
+            if [ -z "${TOOLKIT_DIR:-}" ]; then
+                echo "step_run_script: \$TOOLKIT_DIR is not set"
+                return 1
+            fi
+            script=${script//\$TOOLKIT_DIR/$TOOLKIT_DIR}
+            ;;
+    esac
     script=${script//\$HOME/$HOME}
     script=${script/#\~/$HOME}
 

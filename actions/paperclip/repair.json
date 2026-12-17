@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "paperclip.repair",
+  "title": "Repair Paperclip",
+  "summary": "Re-apply the Android patches, start PostgreSQL if needed, and restart the Paperclip server in PM2. Source and data are kept.",
+  "category": "workflows",
+  "requires": {
+    "arch": ["aarch64", "x86_64"],
+    "min_mem_mb": 900,
+    "min_disk_mb": 2000
+  },
+  "steps": [
+    { "id": "repair", "title": "Patch, start PostgreSQL, restart PM2", "run": "step_paperclip_repair" },
+    { "id": "online", "title": "Verify PM2 process", "run": "step_paperclip_verify" }
+  ]
+}

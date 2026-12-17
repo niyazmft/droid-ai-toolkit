@@ -111,6 +111,59 @@ is app-private):
   id. Without this the stream can only say "that step failed", and the reason
   (`E: Unable to locate package ollama`, `not on PATH: pi`) is invisible to the app.
 
+## Status payload: `services` and `web`
+
+Each `services[]` entry carries the process name, status, restarts, memory, and two
+fields the app uses to present a tool rather than a process:
+
+```json
+{"name":"n8n-proxy","status":"online","restarts":0,"mem_mb":4,
+ "tool":"n8n","internal":true}
+```
+
+- `tool` is the catalog tool the process belongs to. Both `n8n` and `n8n-proxy` map to
+  `n8n`; `internal` marks the proxy as an implementation detail, so the app does not show
+  it as a separate tool.
+- `web` is keyed by tool and supplies the address a browser should open. It is present
+  while the tool is installed, not only while it runs; the app decides whether Open is
+  enabled.
+
+```json
+"web": {
+  "n8n": {"url":"https://192.0.2.5:8443","setup_password":"…"},
+  "paperclip": {"url":"http://127.0.0.1:3100"}
+}
+```
+
+`setup_password` is present only while n8n has no owner account. The app cannot read the
+engine's log, so this is what keeps the one-time password available after the install
+banner is dismissed. It is a local, app-private document; do not log it.
+
+## Service actions
+
+Every long-running tool has a `start` and `stop` action, so a card can control it without
+knowing PM2's process names:
+
+| tool | start | stop |
+| --- | --- | --- |
+| OpenClaw | `openclaw.start` | `openclaw.stop` |
+| Hermes | `hermes.start` | `hermes.stop` |
+| n8n | `n8n.start` (editor + TLS proxy) | `n8n.stop` (both) |
+| Paperclip | `paperclip.start` (PostgreSQL + server) | `paperclip.stop` |
+| Ollama | `ollama.start` | `ollama.stop` |
+| Nanobot | `nanobot.start` | `nanobot.stop` |
+
+Start actions work when there is no PM2 entry, call `pm2 save`, and verify a real process;
+they are the recovery path, so they carry no memory gate. A running tool's `start` action is
+also its restart: it recreates the PM2 entry rather than relying on `pm2 restart`. Stop
+actions save the stopped state so a reboot does not resurrect a tool the user stopped.
+`paperclip.start` brings PostgreSQL up itself; `paperclip.stop` leaves the shared database
+running. `n8n.start` recreates the proxy because stopping only the editor would leave nginx
+answering 502.
+
+The generic `service.start` / `service.stop` / `service.restart` actions still exist for a
+PM2 process named by `--arg service=<name>`, but the app does not use them for catalog tools.
+
 ## Status payload: `checks`
 
 `status` evaluates every predicate the catalog names in `requires.predicates` and reports

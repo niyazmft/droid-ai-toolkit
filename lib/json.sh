@@ -26,7 +26,9 @@ ev_start() {
 # consumer can tell "it fits" apart from "the user insisted".
 ev_preflight() {
     local ok="$1" arch="$2" mem="${3:-0}" disk="${4:-0}" forced="${5:-false}"
+    # shellcheck disable=SC2016  # single quotes are the point: $ok/$arch are jq fields
     local prog='{t:"preflight", ok:$ok, arch:$arch, mem_mb:$mem, disk_mb:$disk}'
+    # shellcheck disable=SC2016
     [ "$forced" = "true" ] && prog='{t:"preflight", ok:$ok, arch:$arch, mem_mb:$mem, disk_mb:$disk, forced:true}'
     jq -cn --argjson ok "$ok" --arg arch "$arch" --argjson mem "$mem" --argjson disk "$disk" "$prog"
 }

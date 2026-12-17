@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "paperclip.stop",
+  "title": "Stop Paperclip",
+  "summary": "Stop the Paperclip server and remove its PM2 entry. Source and database are kept; shared PostgreSQL keeps running.",
+  "category": "workflows",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop the server", "run": "step_paperclip_stop" }
+  ]
+}

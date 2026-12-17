@@ -51,6 +51,30 @@ class ProtocolTest {
     }
 
     @Test
+    fun `status carries the tool mapping and web addresses the cards need`() {
+        val stdout =
+            """{"t":"data","payload":{"device":{"model":"x"},"termux":{},"tools":{"installed":{"n8n":true}},"services":[{"name":"n8n","status":"online","restarts":0,"mem_mb":90,"tool":"n8n"},{"name":"n8n-proxy","status":"online","restarts":0,"mem_mb":4,"tool":"n8n","internal":true}],"web":{"n8n":{"url":"https://192.0.2.1:8443","setup_password":"abc123"},"paperclip":{"url":"http://127.0.0.1:3100"}}}}"""
+        val snap = requireNotNull(Protocol.parse(stdout).snapshot)
+
+        assertEquals("n8n", snap.services[0].tool)
+        assertEquals(false, snap.services[0].internalService)
+        assertEquals(true, snap.services[1].internalService)
+        assertEquals("https://192.0.2.1:8443", snap.webFor("n8n")?.url)
+        assertEquals("abc123", snap.webFor("n8n")?.setupPassword)
+        assertEquals("http://127.0.0.1:3100", snap.webFor("paperclip")?.url)
+    }
+
+    @Test
+    fun `an older status without web or tool fields still parses`() {
+        val stdout =
+            """{"t":"data","payload":{"device":{"model":"x"},"termux":{},"tools":{},"services":[{"name":"openclaw","status":"online","restarts":0,"mem_mb":80}]}}"""
+        val snap = requireNotNull(Protocol.parse(stdout).snapshot)
+        assertNull(snap.services[0].tool)
+        assertEquals(false, snap.services[0].internalService)
+        assertTrue(snap.web.isEmpty())
+    }
+
+    @Test
     fun `step transitions collapse to one final state per step`() {
         val steps = Protocol.parse(status).steps
         assertEquals(1, steps.size)
@@ -136,6 +160,31 @@ class ProtocolTest {
             {"t":"log","step":"install","line":"\u001b[31mboom\u001b[0m\r"}
             """.trimIndent()
         assertEquals(listOf("boom"), Protocol.parse(stdout).failure(1, "", "")?.details)
+    }
+
+    @Test
+    fun `an n8n setup payload carries the url and optional password`() {
+        val stdout =
+            """{"t":"data","kind":"lan","payload":{"n8n_setup":true,"url":"https://192.0.2.1:8443","setup_password":"abc123"}}"""
+        val setup = Protocol.parse(stdout).setup
+        assertEquals("https://192.0.2.1:8443", setup?.url)
+        assertEquals("abc123", setup?.password)
+    }
+
+    @Test
+    fun `an n8n setup payload without a password is still a setup`() {
+        val stdout =
+            """{"t":"data","kind":"lan","payload":{"n8n_setup":true,"url":"https://192.0.2.1:8443"}}"""
+        val setup = Protocol.parse(stdout).setup
+        assertEquals("https://192.0.2.1:8443", setup?.url)
+        assertNull(setup?.password)
+    }
+
+    @Test
+    fun `other data payloads are not mistaken for n8n setup`() {
+        val stdout =
+            """{"t":"data","kind":"snapshot","payload":{"device":{"model":"x"},"services":[]}}"""
+        assertNull(Protocol.parse(stdout).setup)
     }
 
     @Test

@@ -77,9 +77,48 @@ _st_services() {
                 status: (.pm2_env.status // "unknown"),
                 restarts: (.pm2_env.restart_time // 0),
                 mem_mb: ((.monit.memory // 0) / 1048576 | floor),
-                node_options: (.pm2_env.NODE_OPTIONS // "")
+                node_options: (.pm2_env.NODE_OPTIONS // ""),
+                tool: (
+                    if (.name | startswith("n8n")) then "n8n"
+                    elif .name == "openclaw" then "openclaw"
+                    elif .name == "hermes" then "hermes"
+                    elif .name == "paperclip" then "paperclip"
+                    elif .name == "ollama" then "ollama"
+                    elif .name == "nanobot" then "nanobot"
+                    else null end),
+                internal: (.name == "n8n-proxy")
               } ]
         else [] end' 2>/dev/null || printf '[]'
+}
+
+# _st_web_json <installed-json> -- where each web tool opens, when it is installed.
+#
+# The app cannot guess these: n8n is HTTPS on the LAN address and Paperclip binds
+# loopback. The password is included while n8n still has no owner account, because the
+# install run's banner is the only other place it exists and it can be dismissed.
+_st_web_json() {
+    local installed="${1:-}" ip pass out='{}'
+    # Assign the default plainly: `${var:-{}}` lets bash append a second `}` and jq then
+    # rejects the document. The same trap broke every step's params (D12).
+    [ -n "$installed" ] || installed='{}'
+    if printf '%s' "$installed" | jq -e '.n8n == true' >/dev/null 2>&1; then
+        ip=$(toolkit_lan_ip 2>/dev/null || true)
+        # A phone without Wi-Fi can still open the loopback front door; the certificate
+        # names the LAN address, so the browser shows its warning once.
+        [ -n "$ip" ] || ip=127.0.0.1
+        pass=""
+        if [ -f "$HOME/n8n_server/config/setup-password.txt" ]; then
+            pass=$(head -1 "$HOME/n8n_server/config/setup-password.txt" 2>/dev/null || true)
+        fi
+        out=$(jq -nc --arg url "https://${ip}:8443" --arg pass "$pass" \
+            '{n8n: ({url: $url} + (if $pass != "" then {setup_password: $pass} else {} end))}' \
+            2>/dev/null || printf '{}')
+    fi
+    if printf '%s' "$installed" | jq -e '.paperclip == true' >/dev/null 2>&1; then
+        out=$(printf '%s' "$out" | jq -c '. + {paperclip: {url: "http://127.0.0.1:3100"}}' \
+            2>/dev/null || printf '%s' "$out")
+    fi
+    printf '%s' "$out"
 }
 
 # _st_required_checks -- every predicate name the catalog asks for, one per line.
@@ -200,7 +239,10 @@ _st_installed_json() {
     if [ -d "$root/pi" ] || _st_legacy_has pi pi @earendil-works/pi-coding-agent; then pi=true; fi
     if [ -d "$root/gemini" ] || _st_legacy_has gemini gemini @google/gemini-cli; then gemini=true; fi
     if [ -d "$root/n8n" ] || _st_legacy_has n8n n8n; then n8n=true; fi
-    if [ -d "$root/paperclip" ]; then paperclip=true; fi
+    # Paperclip is a plain checkout at ~/paperclip, not a pnpm tool project; the
+    # tools/paperclip form only existed in an early attempt. Statting the server bundle
+    # is what lets the card offer Open and Start instead of claiming it is absent.
+    if [ -d "$root/paperclip" ] || [ -f "$HOME/paperclip/server/dist/index.js" ]; then paperclip=true; fi
     # Hermes keeps its own checkout, and nanobot/ollama are not pnpm tools at all.
     if [ -d "$HOME/.hermes/hermes-agent" ]; then hermes=true; fi
     if command -v nanobot >/dev/null 2>&1; then nanobot=true; fi
@@ -220,7 +262,7 @@ status_collect() {
     local mem_total mem_avail swap_total swap_free disk_free
     local termux_ver allow_ext boot_installed doze hl
     local node pnpm py openclaw hermes n8n ollama pm2_inst
-    local services services_installed checks legacy_global boot_script pm2_dump
+    local services services_installed checks legacy_global boot_script pm2_dump web
 
     model=$(_st_getprop ro.product.model)
     android=$(_st_getprop ro.build.version.release)
@@ -269,6 +311,8 @@ status_collect() {
     # second `}`, which produced `{...}}` and made jq reject the whole document.
     services_installed=$(_st_installed_json)
     if [ -z "$services_installed" ]; then services_installed='{}'; fi
+    web=$(_st_web_json "$services_installed")
+    if [ -z "$web" ]; then web='{}'; fi
     checks=$(_st_checks_json)
     if [ -z "$checks" ]; then checks='{}'; fi
     legacy_global=$(_st_legacy_global)
@@ -289,6 +333,7 @@ status_collect() {
         --arg openclaw "$openclaw" --arg hermes "$hermes" --arg n8n "$n8n" --arg ollama "$ollama" \
         --argjson services "${services:-[]}" \
         --argjson installed "$services_installed" \
+        --argjson web "$web" \
         --argjson checks "$checks" \
         --argjson legacy "$legacy_global" \
         --argjson boot_script "$boot_script" --argjson pm2_dump "$pm2_dump" \
@@ -315,6 +360,7 @@ status_collect() {
                 installed: $installed
             },
             services: $services,
+            web: $web,
             checks: $checks
         }' > "$out" 2>/dev/null
 }

@@ -1,8 +1,7 @@
 # Publishing Droid AI on F-Droid
 
-Status: **prepared and locally verified. Nothing committed, nothing submitted.** The four
-blockers are fixed in the working tree; what remains is a commit + `apk-v0.1.1` tag, then the
-`fdroiddata` merge request. Target build: **0.1.1 / versionCode 2**, unsigned.
+Status: **submission in review.** The four blockers are fixed; what remains is the
+`fdroiddata` merge request review. Target build: **0.1.2 / versionCode 3**, unsigned.
 
 Everything below was checked against the repo as of `bdc8dc1` and against
 F-Droid's current [Inclusion Policy][ip], [Build Metadata Reference][bmr],
@@ -132,14 +131,14 @@ exists) and was left alone to keep this change out of the engine.
 
 ### P0-3. App versioning vs repo versioning — prepared
 
-The repo tags are **toolkit** versions (`v1.18.0`), while the app is `0.1.0`
-(versionCode 1). `UpdateCheckMode: Tags` would therefore fire on toolkit releases and
+The repo tags are **toolkit** versions (`v1.19.0`), while the app is `0.1.2`
+(versionCode 3). `UpdateCheckMode: Tags` would therefore fire on toolkit releases and
 try to publish an unchanged APK.
 
-Applied: **0.1.1 / versionCode 2** (`aapt2 dump badging` confirms), with `changelogs/2.txt`,
-and the recipe pinned to the tag `apk-v0.1.1`.
+Applied: **0.1.2 / versionCode 3** (`aapt2 dump badging` confirms), with `changelogs/3.txt`,
+and the recipe pinned to the tag `apk-v0.1.2`.
 
-1. Tag app releases separately: `apk-v0.1.1`, `apk-v0.2.0`, …
+1. Tag app releases separately: `apk-v0.1.2`, `apk-v0.2.0`, …
 2. Bump `versionCode` for **every** submitted build (it must increase even when only
    `versionName` changes).
 3. Auto-update is on from the first submission: `AutoUpdateMode: Version` with
@@ -215,8 +214,8 @@ re-checks automatically. This is in `MaintainerNotes`; keep it there.
        scheme, and the signing decision.
 6. [x] Screenshots: `apk/fastlane/.../images/phoneScreenshots/{1..4}.png`. Optional
        feature graphic still missing.
-7. [ ] Commit, then `git tag -a apk-v0.1.1 -m "Droid AI 0.1.1"` and push both — the recipe
-       points at that tag.
+7. [x] Tag app releases, e.g. `git tag -a apk-v0.1.2 -m "Droid AI 0.1.2"` and push both — the
+       recipe points at that tag.
 
 ### Observed while taking screenshots
 

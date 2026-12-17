@@ -3,7 +3,7 @@
 ## Project Type
 
 Bash scripting toolkit **and a native Android app**, and the app is now shipped: the APK is
-released as a GitHub release asset (**`droid-ai-0.1.0.apk`**, debug-signed, beta). `install.sh`
+released as a GitHub release asset (**`droid-ai-0.1.2.apk`**, debug-signed, beta). `install.sh`
 is the executor and single source of truth for logic; `apk/` is a Kotlin/Compose client that
 drives it over `install.sh --api` (see `docs/CONTRACT.md`). `package.json` remains lint-only
 infrastructure.
@@ -15,10 +15,9 @@ pnpm install               # Install linter deps (pnpm@10.32.1 enforced via pack
 pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint → compat → action specs → shellcheck (read-only)
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
-(cd apk && ./gradlew :app:testDebugUnitTest)     # 76 JVM tests (pure logic: parsers, policies)
-bash tests/run.sh                                # Engine tests: 7 scripts, 89 assertions
+(cd apk && ./gradlew :app:testDebugUnitTest)     # 116 JVM tests (pure logic: parsers, policies)
+bash tests/run.sh                                # Engine tests: 21 scripts, 318 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
-python3 scripts/self_heal.py  # Strips unused `catch (err)` params from JS/MJS only
 ```
 
 - Lint config: `eslint.config.mjs` (flat/v10, Node/browser/jest globals), `.stylelintrc.json` (Tailwind-aware), `.markdownlint.json` (line length & inline HTML allowed), `.shellcheckrc` (bash linting).
@@ -44,16 +43,18 @@ python3 scripts/self_heal.py  # Strips unused `catch (err)` params from JS/MJS o
 
 ## Architecture
 
-- `install.sh`: Single source of truth for toolkit logic and version. Also the `--api`
-  entry point: a headless spec runner used by the app (no TUI, no TTY).
+- `install.sh`: entry point and version. Holds globals, argument parsing, the piped-install
+  bootstrap, the `COMPAT-` manifest and the TUI main loop; a piped run fetches
+  `~/droid-ai-toolkit` and re-execs that copy. Also dispatches `--api`.
 - `actions/`: declarative action specs (JSON). This is the catalog the app renders, so a
   new tool needs no APK release. `pnpm run lint:actions` validates them.
-- `lib/`: the runner plus step primitives (`lib/steps/*.sh`). Sourced only by `--api`;
-  the TUI still uses the legacy functions in `install.sh` until the phase-7 cutover.
+- `lib/`: one implementation for both frontends. `lib/core/` (UI, pkg, pnpm, compat),
+  `lib/patches/`, `lib/tools/`, `lib/services/`, `lib/uninstall.sh` and `lib/menus.sh` are
+  sourced by `install.sh` for the TUI and `--api`; `lib/steps/` + `lib/runner.sh` are the
+  `--api` step runner.
 - `docs/CONTRACT.md`: the app ⇄ engine contract (events, exit codes, safety semantics).
 - `apk/`: Kotlin/Compose client. Termux stays the executor; the app never runs Linux
   commands itself.
-- `scripts/self_heal.py`: Lightweight Python refactor; only strips unused catch variables.
 - `package.json`: Dev-only. Defines lint scripts, `lint-staged`, and Husky prepare hook.
 
 ## Hermes Update Fix (v1.15.7)
@@ -396,7 +397,7 @@ Verified on 8x: `http server listening (15 plugins …)`, `[telegram] starting p
 
 Two operational lessons from the same incident:
 
-- **`prepare_for_install` runs `pm2 kill`**, so *every* PM2 service stops — Hermes included — and only the tool being installed is restarted. After any OpenClaw update, restart Hermes explicitly and re-run `pm2 save`, or the boot dump will not contain it.
+- **The legacy `prepare_for_install` ran `pm2 kill`** (removed in the refactor; the specs never kill PM2), so an older engine's update stopped *every* PM2 service — Hermes included — and restarted only the tool being installed. After any update, verify the other services and re-run `pm2 save`, or the boot dump will not contain them.
 - **`openclaw --version` is the install check** (`health_check` now uses it). `command -v openclaw` passes with the package deleted, because the pnpm shim survives.
 
 Related (y6, same day): a config stamped by a *newer* build refuses to start on an older one — `meta.lastTouchedVersion: 2026.9.8` while running 2026.9.3, message "config was last written by a newer OpenClaw". Correct the stamp to the installed version or install the version the data belongs to; never "upgrade" to satisfy a downgrade.
@@ -433,6 +434,19 @@ A dedicated sub-menu **[Z] Zulip Plugin** under AGENTS → OpenClaw provides:
 
 > ⚠️ **Node 24 Compatibility:** The Zulip plugin may fail on Node 24 with an `ERR_REQUIRE_ESM_RACE_CONDITION` due to a worker-thread module loader race in OpenClaw's plugin SDK. This affects both pnpm and npm installs. The only guaranteed fixes are: (1) wait for an OpenClaw upstream patch, or (2) skip Zulip by setting `plugins.allow` in `openclaw.json`.
 
+**Hermes has its own Zulip plugin, and it is not the OpenClaw one.** The OpenClaw
+sub-menu installs `clawhub:@niyazmft/openclaw-zulip`; Hermes's plugin lives at
+`~/.hermes/plugins/zulip` (repo `niyazmft/zulip-hermes-integration`) and ships its own
+`update.sh`/`updater.py` with SHA-256 verification and a verified gateway restart.
+AGENTS → Hermes now has its own `[Z] Zulip Plugin` sub-menu (installed and partial
+states): **Status** (version, gateway platform state, update check), **Update** (runs
+the plugin's updater, which restarts and verifies the gateway), and **Install** (clones
+the repo on a fresh device, then names the `ZULIP_*` variables for `~/.hermes/.env`).
+Do not use the OpenClaw menu to repair Hermes's plugin. A `fatal` Zulip platform with
+`adapter_unavailable` and a stale `updated_at` is usually an adapter that failed once at
+startup (DNS was the cause in one reported case) and was never retried: restart the
+gateway and check `gateway_state.json`.
+
 ## Pi Agent Contextualization
 
 - **Path Awareness**: Automatically creates `~/.pi/agent/AGENTS.md` during installation.
@@ -451,7 +465,7 @@ A dedicated sub-menu **[Z] Zulip Plugin** under AGENTS → OpenClaw provides:
 - **Hermes wheel cache (v1.15.3+):** After a successful install, compiled Python wheels (`cryptography`, `Pillow`, `pydantic-core`, `jiter`, `httptools`, `uvloop`, `watchfiles`, etc.) are copied from pip's ephemeral cache to `~/.hermes/wheel-cache`. The `PIP_FIND_LINKS` environment variable is set before any Hermes pip operation, so future reinstalls or updates on the same device reuse prebuilt wheels and skip the 30–90 minute Rust/C compilation phase. This cache is device-specific because compiled wheels link against the device's bionic libc, OpenSSL, and Python ABI.
 - **Path redirection**: `grep -rlE` finds hardcoded `/tmp/openclaw`, `/usr/bin/npm`, `/bin/node` references in installed JS, then `sed` replaces them with `$HOME/.openclaw/tmp` and `$TERMUX_BIN` paths.
 - **Process termination**: uses port-specific signatures (e.g., `pkill -f "autossh.*5678"`).
-- **Paperclip install**: The inline Paperclip install in `install.sh` has been **replaced by delegation** to `paperclip_manual_install.sh`. This standalone script handles: clone + pre-install patches (remove `embedded-postgres`, drop `ui` workspace, delete stale lockfile), pnpm install with LMK-kill detection and retry, `.bin` symlink repair (`tsc`, `tsx`, `esbuild`), prebuilt `cli-dist`, `dist/`, and `ui-dist` tarball download from GitHub releases, PostgreSQL bootstrap with stale-process cleanup, randomized secret generation, and PM2 ecosystem file creation. The server and UI are **not built on-device** (Vite/`tsc` requires ~4–6 GB transient RSS and is unreliable). Paperclip installs enforce a per-device heap cap (`--max-old-space-size=1024`), single-concurrency `pnpm install`, and rely on pre-built assets to survive Android Low Memory Killer (LMK). PostgreSQL (`pg_ctl`) must be running before starting Paperclip. **Note:** On some devices, `pm2` may fail to start the server due to a Node.js module resolution bug (`ERR_MODULE_NOT_FOUND`). If this occurs, run the server manually: `cd ~/paperclip && node server/dist/index.js`.
+- **Paperclip install**: The inline Paperclip install in `install.sh` has been **replaced by delegation** to `paperclip_manual_install.sh`. This standalone script handles: clone + pre-install patches (remove `embedded-postgres`, drop `ui` workspace, install a sanitized frozen lockfile), pnpm install with LMK-kill detection and retry, `.bin` symlink repair (`tsc`, `tsx`, `esbuild`), prebuilt `cli-dist`, `dist/`, and `ui-dist` tarball download from GitHub releases, PostgreSQL bootstrap with stale-process cleanup, randomized secret generation, and PM2 ecosystem file creation. The server and UI are **not built on-device** (Vite/`tsc` requires ~4–6 GB transient RSS and is unreliable). Paperclip installs enforce a per-device heap cap (`--max-old-space-size=1024`), single-concurrency `pnpm install`, and rely on pre-built assets to survive Android Low Memory Killer (LMK). The installer initializes/starts PostgreSQL itself (`pg_ctl initdb`/`start`), so the spec no longer hard-gates on `postgres_running`; `pg_isready` remains the authoritative check for tools that need an already-running server. An install/update backs up `instances/default`, `config` and `ecosystem.config.cjs` around the script (it wipes `~/paperclip`), and `paperclip.repair` re-applies patches and restarts PM2 without reinstalling. The v0.3.1 prebuilt assets are pinned to release **v1.12.1** (the newest release carries only the APK), and the script deletes only a stale Paperclip PM2 entry — it never runs `pkill -f pm2`, which would stop Hermes. The toolkit owner has completed a manual Paperclip install and test on a 32-bit Android device, so the platform can run it. A cold retry was once killed by an OEM watchdog during the pnpm phase after ~10 minutes; the pnpm store had been pruned, so that run had no warm cache. `paperclip.install` now starts PM2 and verifies it; the TUI shows the memory/disk numbers and only passes `--force` after an explicit "Install anyway". The clone is pinned to Paperclip's **v0.3.1** tag (the dist assets' release) and uses `assets/paperclip-lock-v0.3.1.yaml` with `--frozen-lockfile`: v0.3.1 has Android `esbuild` packages and no `sharp`, and the frozen tree skips the graph resolution that stalled the device. The generated `config.json` must match v0.3.1: `$meta.version` is the number 1 with `updatedAt`/`source`, logging uses `mode`/`logDir`, and server uses `deploymentMode`/`exposure` rather than `bind`; agent JWT and auth secrets are written to the instance `.env`. The old shape makes the CLI refuse to start. The stub step handles `sqlite3`, `embedded-postgres`, and `vite` independently because v0.3.1 has no `sqlite3`. **Note:** On some devices, `pm2` may fail to start the server due to a Node.js module resolution bug (`ERR_MODULE_NOT_FOUND`). If this occurs, run the server manually: `cd ~/paperclip && node server/dist/index.js`.
 
   **Known gotchas with pnpm in Termux**: For Paperclip installation, `pnpm v10` can fail to correctly link workspace dependencies, leading to build failures. It is **strongly recommended to use pnpm v9.x** (`npm i -g pnpm@9.15.4`) before attempting the Paperclip install. The installer manually repairs `.bin` symlinks for `tsc`, `tsx`, and `esbuild`, and ensures `node_modules/.bin` is prepended to `$PATH`. The `sync; sleep 5; node -e "global.gc()"` pattern that was previously used between build steps is **removed entirely** — it was causing LMK kills on loaded systems. The `safe_execute()` helper uses `eval` (no `bash -c` fork) and appends directly to the main log.
 
@@ -617,13 +631,13 @@ removed automatically once `/rest/settings` reports
 `N8N_NODES_INCLUDE=[executeCommand,manualTrigger]` lines are removed. PM2 env
 handling still requires delete+start, not `pm2 restart`.
 
-## Android app release — v0.1.1 (GitHub Releases, F-Droid in review)
+## Android app release — v0.1.2 (GitHub Releases, F-Droid in review)
 
-The app ships as the release asset **`droid-ai-0.1.0.apk`** (debug-signed; still the newest GitHub
-asset). Facts that matter when touching it:
+The app ships as the release asset **`droid-ai-0.1.2.apk`** (debug-signed) beside the toolkit
+release. Facts that matter when touching it:
 
 - `applicationId` `dev.droidai.launcher`, `minSdk 28` (Android 9), `targetSdk 34`, `versionName`
-  `0.1.1`, `versionCode 2`.
+  `0.1.2`, `versionCode 3`.
 - **Release builds are UNSIGNED unless `apk/keystore.properties` exists.** Since 0.1.1 the release
   variant is signed only when that gitignored file supplies `storeFile` / `storePassword` /
   `keyAlias` / `keyPassword`; otherwise `signingConfig = null` and `assembleRelease` emits
@@ -655,13 +669,58 @@ asset). Facts that matter when touching it:
   `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
 - **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
   every build submitted to F-Droid, and the changelog filename *is* the versionCode
-  (`apk/fastlane/metadata/android/en-US/changelogs/2.txt`).
+  (`apk/fastlane/metadata/android/en-US/changelogs/3.txt`).
 - Listing copy, screenshots and changelogs live in `apk/fastlane/metadata/android/en-US/`; F-Droid
   reads that path because of `subdir: apk`.
 - CI builds `assembleRelease` and asserts the APK is unsigned, so a signing regression fails a PR
   instead of the buildserver.
 - **Do not market the app as F-Droid-installable until the MR is merged** and the package appears
   in the repo. README says "sideload the release APK" for that reason.
+
+### Tool cards, Home, and stop alerts (v0.1.2, R7.1–R7.5)
+
+A stopped tool used to have no Start button: the app called only `service.resurrect`, and a
+card's primary action was the first non-destructive catalog entry ("Update"). The cards now
+show up to three direct actions plus More (`ToolActionLayoutPolicy`, tested):
+**Restart, Stop, Update** for an agent; **Open, Stop, Restart** for a web tool; **Start,
+Update, Repair** when stopped; **Update, Repair** for a CLI. More holds Repair/Remove (or
+Update/Repair/Remove for a web tool).
+
+- Every long-running tool has `start` and `stop` actions; Start works without an existing PM2
+  entry, calls `pm2 save`, and verifies a real PID. `n8n.start` recreates the editor and its
+  TLS proxy; `n8n.stop` stops both. `paperclip.start` brings PostgreSQL up; `paperclip.stop`
+  leaves it running. Start actions are not memory-gated — they are the recovery path.
+- `status` supplies `services[].tool`, `services[].internal` (the n8n proxy), and a `web` map
+  keyed by tool (`n8n` URL + optional setup password, `paperclip` loopback URL). The app must
+  not infer addresses.
+- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux". It measures the
+  action labels at the current font scale and keeps the largest prefix that fits beside More:
+  a 32-bit phone at 1.3× keeps Restart/Stop/Update, at 1.5× moves Update into More. The row never wraps into
+  a second line; `FlowRow` is only a safety net. The first direct action is the filled primary.
+- **Home is stateful now, not a count of online processes.** It derives the same state per
+  installed tool, shows a **Stopped** section with a Start button, groups running processes by
+  tool (n8n + proxy is one row), keeps command-line tools under "Installed" with "Ready", and
+  opens the tool's card when a row is tapped. One stopped tool makes the headline button
+  "Start OpenClaw"; several make it "Review tools". "Restart all tools" is secondary.
+- **Stop alerts** are a separate dismissible notification (`StopAlerts`, channel
+  `tool_stopped`), not the quiet persistent supervisor one. `StopAlertPolicy` (tested) starts a
+  2-minute grace when a tool seen online goes down, alerts once if it is still down, and
+  suppresses a tool the user stopped from the app. `Prefs.stoppedOnPurpose` also prevents the
+  supervisor's auto-restart from undoing a deliberate Stop. The supervisor check is still
+  event-driven (unlock/screen-on), plus one delayed retry at service start when the app's probe
+  took the transport.
+- Tapping the alert opens `MainActivity` with `EXTRA_TOOL`; Home switches to Tools and
+  PackagesScreen scrolls to that card. The extra is cleared only when the card is composed and
+  scrolled, not by a timer in Home — the startup probe can recompose Home and restore its tab.
+- Verified on a 32-bit device (OpenClaw 2026.9.3): Stop from the card → "Stopped" + Start →
+  Start from Home → running; Home says "1 tool running", "1 running, 1 stopped" or
+  "Nothing is running" truthfully; running row opens the card; deep link opens Tools; an
+  intentional Stop leaves the supervisor at "Stopped by you" with no alert after the grace.
+  An unexpected stop (simulated by clearing `stopped_on_purpose` after an app Stop, with
+  auto-restart off) posted **"OpenClaw stopped"** on the `tool_stopped` channel after the
+  grace, and Start cleared it. On one OEM notification shade, tapping a grouped child opened the group's
+  intent rather than the alert's tool extra, so the alert also carries an explicit **Open**
+  action; the tool extra itself is verified with `am start --es dev.droidai.launcher.TOOL`.
 
 ### UI map (v0.1.0) — the shape the owner settled on
 
@@ -672,10 +731,12 @@ asset). Facts that matter when touching it:
   Settings lit because it is reached from there).
 - **No back arrows.** The footer is the visible way to move; the system Back still pops. A back
   arrow was tried and removed as redundant — do not reintroduce one.
-- Screens: **Home** (verdict + *Running now* with memory/restarts + *Installed* + recommended
-  tool when empty), **Tools** (catalog cards), **Device** (`About this phone`: facts, installed
-  software, memory/swap chart), **Settings** (Startup & services → Termux & safety → Diagnostics
-  → Appearance → Version), **Raw Output** (under Settings → Diagnostics).
+- Screens: **Home** (truthful verdict + *Stopped* with Start + *Running now* grouped by tool +
+  *Installed* for command-line tools + recommended tool when empty), **Tools** (catalog cards,
+  with direct Start/Stop/Restart/Open controls), **Device** (`About this phone`: facts, installed software,
+  memory/swap chart), **Settings** (Startup & services — including "Tell me when a tool stops" —
+  → Termux & safety → Diagnostics → Appearance → Version), **Raw Output** (under Settings →
+  Diagnostics).
 - `Advanced` no longer exists. Its contents were re-homed: services → Home, Termux & safety +
   Diagnostics → Settings, device facts → Device.
 

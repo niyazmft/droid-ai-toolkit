@@ -123,6 +123,8 @@ fun UiPill(
     onClick: () -> Unit,
     enabled: Boolean = true,
     ghost: Boolean = false,
+    /** Tighter side padding for a card that carries several actions in one row. */
+    compact: Boolean = false,
 ) {
     val bg = MaterialTheme.colorScheme.primary
     val fg = MaterialTheme.colorScheme.onPrimary
@@ -144,7 +146,10 @@ fun UiPill(
                 ),
             modifier = Modifier.heightIn(min = 40.dp).semantics { role = Role.Button },
         ) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.padding(horizontal = if (compact) 8.dp else 16.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     label,
                     style = UiType.pill,
@@ -154,6 +159,8 @@ fun UiPill(
                         } else {
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         },
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -167,8 +174,11 @@ fun UiPill(
         contentColor = fg,
         modifier = Modifier.heightIn(min = 38.dp),
     ) {
-        Box(Modifier.padding(horizontal = 18.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = UiType.pill, color = fg)
+        Box(
+            Modifier.padding(horizontal = if (compact) 8.dp else 18.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = UiType.pill, color = fg, maxLines = 1, softWrap = false)
         }
     }
 }

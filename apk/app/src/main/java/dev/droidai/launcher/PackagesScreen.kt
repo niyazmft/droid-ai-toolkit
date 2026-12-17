@@ -2,10 +2,15 @@ package dev.droidai.launcher
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * Tools as tools, grouped by what the user can act on, not by our taxonomy.
@@ -79,6 +93,8 @@ private data class ToolRow(
     val version: String,
     val installed: Boolean,
     val issue: String?,
+    /** What the service snapshot says, and therefore which button leads. */
+    val state: ToolStatePolicy.View,
     val actions: List<Protocol.Action>,
     /** Device cpu, so an unsupported row can say which cpu it has. */
     val cpu: String = "",
@@ -108,31 +124,6 @@ private data class ToolRow(
             }
 }
 
-private val KNOWN_TOOLS =
-    listOf(
-        Triple("openclaw", "OpenClaw gateway", "agents"),
-        Triple("hermes", "Hermes Agent", "agents"),
-        Triple("pi", "Pi coding agent", "agents"),
-        Triple("nanobot", "Nanobot", "agents"),
-        Triple("ollama", "Ollama", "utilities"),
-        Triple("gemini", "Gemini CLI", "utilities"),
-        Triple("n8n", "n8n", "workflows"),
-        Triple("paperclip", "Paperclip", "workflows"),
-    )
-
-/** What each tool is for, in the words of someone who has not used it before. */
-private val TOOL_BLURB =
-    mapOf(
-        "openclaw" to "A personal agent gateway that connects your agents to chat apps.",
-        "hermes" to "Nous Research's agent, with tools and memory.",
-        "pi" to "A lightweight coding agent you can run from the terminal.",
-        "nanobot" to "A small agent runtime for scripts and tasks.",
-        "ollama" to "Runs AI models locally on this device.",
-        "gemini" to "Google's Gemini command-line assistant.",
-        "n8n" to "Automate things with workflows, like a self-hosted Zapier.",
-        "paperclip" to "A workflow canvas with a web interface.",
-    )
-
 /**
  * Where the engine says a tool lives.
  *
@@ -156,21 +147,18 @@ private fun versionOf(
  * Three signals, each stated on the card so the group is never a mystery:
  *
  *   Disappeared      — we recorded it installed and the files are gone
- *   Service stopped  — it has a PM2 process that is not online (the "my bot went quiet" case)
  *   Last attempt failed — an install/repair run here ended non-zero
+ *
+ * A stopped service is not listed here: it is a normal state with a Start button, not a
+ * mystery. The card says "Stopped" and leads with Start.
  */
 private fun issueFor(
     key: String,
     installed: Boolean,
-    snapshot: Protocol.Snapshot?,
     knownInstalled: Set<String>,
     failedTools: Set<String>,
 ): String? {
     if (!installed && key in knownInstalled) return "Disappeared — its files are gone"
-    if (installed) {
-        val svc = snapshot?.services?.firstOrNull { it.name.equals(key, ignoreCase = true) }
-        if (svc != null && svc.status != "online") return "Service stopped"
-    }
     if (key in failedTools) return "Last attempt failed"
     return null
 }
@@ -181,7 +169,8 @@ private fun rows(
     knownInstalled: Set<String>,
     failedTools: Set<String>,
 ): List<ToolRow> =
-    KNOWN_TOOLS.mapNotNull { (key, title, _) ->
+    ToolCatalog.entries.mapNotNull { entry ->
+        val key = entry.key
         val mine = actions.filter { it.id.startsWith("$key.") }.sortedBy { it.id }
         if (mine.isEmpty()) return@mapNotNull null
         val installed = isInstalled(snapshot, key)
@@ -199,13 +188,23 @@ private fun rows(
                 .orEmpty()
                 .filter { snapshot?.checks?.get(it) == false }
         val blocked = unmet.firstOrNull()?.let { Protocol.checkLabel(it) }
+        val state =
+            ToolStatePolicy.view(
+                key = key,
+                installed = installed,
+                services = snapshot?.services.orEmpty(),
+                web = snapshot?.web.orEmpty(),
+                supported = supported,
+                blocked = blocked != null,
+            )
         ToolRow(
             key = key,
-            title = title,
-            blurb = TOOL_BLURB[key] ?: mine.joinToString(" ") { it.summary },
+            title = entry.title,
+            blurb = ToolCatalog.blurb(key) ?: mine.joinToString(" ") { it.summary },
             version = Format.toolVersion(versionOf(snapshot, key)),
             installed = installed,
-            issue = issueFor(key, installed, snapshot, knownInstalled, failedTools),
+            issue = issueFor(key, installed, knownInstalled, failedTools),
+            state = state,
             actions = mine,
             cpu = cpu,
             supported = supported,
@@ -216,11 +215,21 @@ private fun rows(
 private fun actionLabel(
     action: Protocol.Action,
     installed: Boolean,
+    running: Boolean,
 ): String =
     when {
         action.destructive -> "Remove…"
-        action.id.startsWith("hermes.") && installed -> "Repair"
-        installed -> "Update"
+        action.id.endsWith(".start") -> if (running) "Restart" else "Start"
+        action.id.endsWith(".stop") -> "Stop"
+        action.id.endsWith(".update") -> "Update"
+        action.id.endsWith(".repair") -> "Repair"
+        // The primary Hermes action installs when absent and repairs when present.
+        // Its update sibling must keep the normal "Update" label, so match the id.
+        action.id == "hermes.install" && installed -> "Repair"
+        // Paperclip is supported at one pinned release (v0.3.1, the free edition);
+        // running it again is a reinstall of that release, not an update.
+        action.id == "paperclip.install" && installed -> "Reinstall"
+        action.id.endsWith(".install") && installed -> "Update"
         else -> "Install"
     }
 
@@ -232,6 +241,10 @@ fun PackagesScreen(
     knownInstalled: Set<String> = emptySet(),
     failedTools: Set<String> = emptySet(),
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit = {},
+    /** A tool Home (or a notification) asked to show; scrolled into view once. */
+    focusTool: String? = null,
+    onFocusConsumed: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -260,6 +273,16 @@ fun PackagesScreen(
     val attentionExpanded = attentionOpen ?: true
     val installedExpanded = installedOpen ?: true
     val availableExpanded = availableOpen ?: (installed.isEmpty() && attention.isEmpty())
+
+    // A focused tool may be in a collapsed group. Expand every group first, so the card is
+    // actually composed when ToolRow asks its parent scroll container to reveal it.
+    LaunchedEffect(focusTool) {
+        if (focusTool != null) {
+            attentionOpen = true
+            installedOpen = true
+            availableOpen = true
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -290,19 +313,46 @@ fun PackagesScreen(
         }
 
         if (attention.isNotEmpty()) {
-            GroupSection("Needs attention", attention, attentionExpanded, running, onRun) {
+            GroupSection(
+                "Needs attention",
+                attention,
+                attentionExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 attentionOpen = !attentionExpanded
             }
         }
 
         if (installed.isNotEmpty()) {
-            GroupSection("Installed", installed, installedExpanded, running, onRun) {
+            GroupSection(
+                "Installed",
+                installed,
+                installedExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 installedOpen = !installedExpanded
             }
         }
 
         if (available.isNotEmpty()) {
-            GroupSection("Not installed", available, availableExpanded, running, onRun) {
+            GroupSection(
+                "Not installed",
+                available,
+                availableExpanded,
+                running,
+                onRun,
+                onOpenUrl,
+                focusTool,
+                onFocusConsumed,
+            ) {
                 availableOpen = !availableExpanded
             }
         }
@@ -323,6 +373,9 @@ private fun GroupSection(
     expanded: Boolean,
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    focusTool: String?,
+    onFocusConsumed: () -> Unit,
     onToggle: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,7 +386,14 @@ private fun GroupSection(
                     if (index > 0) {
                         UiDivider(Modifier.padding(horizontal = 16.dp))
                     }
-                    ToolRow(row, running, onRun)
+                    ToolRow(
+                        row = row,
+                        running = running,
+                        onRun = onRun,
+                        onOpenUrl = onOpenUrl,
+                        focused = row.key == focusTool,
+                        onFocusConsumed = onFocusConsumed,
+                    )
                 }
             }
         }
@@ -473,40 +533,84 @@ private fun SearchField(
  *
  * Order is what a person scanning the list needs: name, then state on the line beneath it
  * ("Installed · v2026.9.8", or the reason it needs attention), then what the tool is, then
- * the one action. State is a dot and a word — not a chip — so a list of six installed tools
- * stays quiet and the single broken one is the only red thing on the screen.
+ * the direct actions. The first one is filled; the others are outlines. State is a dot and a
+ * word, not a chip, so a list of six installed tools stays quiet.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ToolRow(
     row: ToolRow,
     running: Boolean,
     onRun: (Protocol.Action) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    focused: Boolean,
+    onFocusConsumed: () -> Unit,
 ) {
+    val state = row.state
+    val isRunning = state.state == ToolStatePolicy.State.RUNNING
+    val layout = ToolActionLayoutPolicy.layout(state.primary, row.actions, state.url != null)
+    var menuOpen by remember { mutableStateOf(false) }
+
+    fun usable(action: Protocol.Action): Boolean =
+        when {
+            // Removing something must work on any CPU, even when the install spec has no
+            // build for this device.
+            action.destructive -> true
+            !row.supported -> false
+            action.id.endsWith(".start") || action.id.endsWith(".stop") -> true
+            else -> row.blocked == null
+        }
+    val requester = remember { BringIntoViewRequester() }
+
+    // Home and stop notifications send the user here. Scroll once, then clear the request so
+    // a later visit is not dragged back to the same card.
+    LaunchedEffect(focused) {
+        if (focused) {
+            delay(120)
+            runCatching { requester.bringIntoView() }
+            onFocusConsumed()
+        }
+    }
+
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .background(if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(row.title, style = MaterialTheme.typography.titleMedium)
 
-        when (row.group) {
-            Group.ATTENTION -> UiState(row.issue.orEmpty(), StateTone.ATTENTION)
-            Group.INSTALLED ->
+        when {
+            row.issue != null -> UiState(row.issue, StateTone.ATTENTION)
+            state.state == ToolStatePolicy.State.RUNNING ->
                 UiState(
-                    if (row.version.isNotBlank()) "Installed · v${row.version}" else "Installed",
+                    if (state.restarts > 0) {
+                        stringResource(R.string.tools_running_restarts, state.memMb, state.restarts)
+                    } else {
+                        stringResource(R.string.tools_running_mb, state.memMb)
+                    },
                     StateTone.OK,
                 )
-            Group.AVAILABLE ->
-                when {
-                    !row.supported ->
-                        // Said plainly, and before the user taps: this is not a device
-                        // fault, the tool has no build for this cpu.
-                        UiState(
-                            if (row.cpu.isBlank()) "Not available for this device" else "No build for ${row.cpu}",
-                            StateTone.PLAIN,
-                        )
-                    row.blocked != null -> UiState(row.blocked, StateTone.PLAIN)
-                    else -> UiState(stringResource(R.string.tools_not_installed), StateTone.PLAIN)
-                }
+            state.state == ToolStatePolicy.State.STOPPED ->
+                UiState(stringResource(R.string.home_stopped), StateTone.ATTENTION)
+            state.state == ToolStatePolicy.State.READY ->
+                UiState(
+                    if (row.version.isNotBlank()) "Ready · v${row.version}" else stringResource(R.string.tools_ready),
+                    StateTone.OK,
+                )
+            state.state == ToolStatePolicy.State.BLOCKED ->
+                UiState(row.blocked ?: stringResource(R.string.tools_cant_run), StateTone.PLAIN)
+            !row.supported ->
+                // Said plainly, and before the user taps: this is not a device fault,
+                // the tool has no build for this cpu.
+                UiState(
+                    if (row.cpu.isBlank()) "Not available for this device" else "No build for ${row.cpu}",
+                    StateTone.PLAIN,
+                )
+            row.blocked != null -> UiState(row.blocked, StateTone.PLAIN)
+            else -> UiState(stringResource(R.string.tools_not_installed), StateTone.PLAIN)
         }
 
         Text(
@@ -517,68 +621,120 @@ private fun ToolRow(
             overflow = TextOverflow.Ellipsis,
         )
 
-        // One button per card, plus a ⋯ for everything else (F3). Two equal-weight pills made
-        // every row a decision ("Update or Remove?") when there is one obvious next action;
-        // removal lives in the menu, where it is still two taps and still confirmed.
-        val runnable = row.supported && row.blocked == null
-        val primary = row.actions.firstOrNull { !it.destructive } ?: row.actions.firstOrNull()
-        val secondary = row.actions.filter { it !== primary }
-        var menuOpen by remember { mutableStateOf(false) }
+        state.setupPassword?.let { password ->
+            Text(
+                stringResource(R.string.tools_setup_password, password),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
 
-        Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            primary?.let { action ->
-                val usable = runnable || action.destructive
-                UiPill(
-                    label =
-                        when {
-                            usable -> actionLabel(action, row.installed)
-                            !row.supported -> "Not on this CPU"
-                            else -> "Unavailable"
-                        },
-                    onClick = { onRun(action) },
-                    enabled = !running && usable,
-                    ghost = action.destructive,
-                )
+        // Up to three direct actions, then More for the rest. The first is the filled
+        // primary: Open for a web tool, Restart for an agent, Start when stopped, Update
+        // for a CLI, Install when absent. The engine still owns every action.
+        //
+        // The third button is conditional: measure the labels at the current font scale and
+        // keep the largest prefix that fits beside More. On a large-text phone the third
+        // action moves into More instead of wrapping the row or clipping the menu.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            val density = LocalDensity.current
+            val textMeasurer = rememberTextMeasurer()
+            val openLabel = stringResource(R.string.tools_open)
+            val compactPadding = 16.dp
+            val gap = 3.dp
+            val moreWidth = 40.dp
+
+            fun labelWidth(label: String) =
+                with(density) {
+                    textMeasurer
+                        .measure(
+                            AnnotatedString(label),
+                            style = UiType.pill,
+                            maxLines = 1,
+                            softWrap = false,
+                        ).size.width
+                        .toDp()
+                } + compactPadding
+
+            val openWidth = if (layout.openPrimary) labelWidth(openLabel) else 0.dp
+            val directWidths =
+                layout.direct.map { labelWidth(actionLabel(it, row.installed, isRunning)) }
+            val minimum = if (layout.openPrimary) 0 else minOf(1, layout.direct.size)
+
+            fun fits(count: Int): Boolean {
+                val shown = layout.withDirectCount(count)
+                val more = if (shown.menu.isNotEmpty()) moreWidth else 0.dp
+                val items = (if (layout.openPrimary) 1 else 0) + count + if (more > 0.dp) 1 else 0
+                val total =
+                    openWidth +
+                        directWidths.take(count).fold(0.dp) { sum, width -> sum + width } +
+                        more +
+                        gap * (items - 1).coerceAtLeast(0)
+                return total <= maxWidth
             }
-            if (secondary.isNotEmpty()) {
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(40.dp),
-                        enabled = !running,
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.tools_more_actions_for, row.title),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        secondary.forEach { action ->
-                            val usable = runnable || action.destructive
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        actionLabel(action, row.installed),
-                                        color =
-                                            if (action.destructive) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                    )
-                                },
-                                enabled = usable,
-                                onClick = {
-                                    menuOpen = false
-                                    onRun(action)
-                                },
+
+            var directCount = layout.direct.size
+            while (directCount > minimum && !fits(directCount)) directCount--
+            val shown = layout.withDirectCount(directCount)
+
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (shown.openPrimary) {
+                    UiPill(
+                        label = openLabel,
+                        onClick = { state.url?.let(onOpenUrl) },
+                        enabled = !running && row.supported && state.url != null,
+                        compact = true,
+                    )
+                }
+                shown.direct.forEachIndexed { index, action ->
+                    val isPrimary = !shown.openPrimary && index == 0
+                    UiPill(
+                        label = actionLabel(action, row.installed, isRunning),
+                        onClick = { onRun(action) },
+                        enabled = !running && usable(action),
+                        ghost = !isPrimary,
+                        compact = true,
+                    )
+                }
+                if (shown.menu.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(40.dp),
+                            enabled = !running,
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.tools_more_actions_for, row.title),
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            shown.menu.forEach { action ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            actionLabel(action, row.installed, isRunning),
+                                            color =
+                                                if (action.destructive) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                        )
+                                    },
+                                    enabled = usable(action),
+                                    onClick = {
+                                        menuOpen = false
+                                        onRun(action)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

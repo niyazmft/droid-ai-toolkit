@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "hermes.stop",
+  "title": "Stop Hermes",
+  "summary": "Stop the Hermes gateway and save the stopped state. The install, plugins and memory are kept.",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {},
+  "steps": [
+    { "id": "stop", "title": "Stop the gateway", "run": "step_pm2_stop",
+      "args": { "name": "hermes" } }
+  ]
+}

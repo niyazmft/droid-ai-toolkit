@@ -73,7 +73,7 @@ dump_ui() {
   return 0
 }
 
-on_screen() { printf '%s' "$1" | grep -Fq -- "$2"; }
+on_screen() { grep -Fq -- "$2" <<< "$1"; }
 
 # node_height <ui-xml> <exact text> -- the pixel height of that text node, or empty.
 #
@@ -187,6 +187,7 @@ tap_tab() {
   local wanted="$1" ui coords
   for try in 1 2 3; do
     ui=$(dump_ui)
+  # shellcheck disable=SC2016  # the program reads WANT from the environment
   coords=$(printf '%s' "$ui" | WANT="$wanted" python3 -c '
 import os, re, sys
 names = ["Home", "Tools"]
@@ -307,7 +308,7 @@ if [ "$devices" -eq 0 ]; then
   exit 2
 fi
 
-if ! adb_cmd shell pm list packages 2>/dev/null | grep -q "package:$PKG"; then
+if ! grep -q "package:$PKG" <<< "$(adb_cmd shell pm list packages 2>/dev/null)"; then
   say "$PKG is not installed on the device" >&2
   exit 2
 fi
@@ -410,7 +411,7 @@ if [ "$ready" -eq 1 ]; then
           opened=1
           adb_cmd shell input keyevent KEYCODE_BACK >/dev/null 2>&1
           sleep 2
-          if resumed_activity | grep -q "$PKG"; then
+          if grep -q "$PKG" <<< "$(resumed_activity)"; then
             ok "Back on Raw Output returned to the app instead of quitting"
           else
             bad "Back on Raw Output quit the app"
@@ -438,7 +439,7 @@ if [ "$ready" -eq 1 ]; then
     fi
   done
 
-  if ! resumed_activity | grep -q "$PKG"; then
+  if ! grep -q "$PKG" <<< "$(resumed_activity)"; then
     adb_cmd shell am start -n "$ACTIVITY" >/dev/null 2>&1
     sleep 8
   fi
@@ -506,7 +507,10 @@ if [ "$ready" -eq 1 ]; then
   # the check means anything.
   scroll_to "Appearance" || true
   ui=$(dump_ui)
-  if on_screen "$ui" 'Appearance' && on_screen "$ui" 'Version'; then
+  # One of the last two panels is enough. On a small phone at 1.3x they do not both fit
+  # after a single scroll to the first one, so requiring both failed a correct screen
+  # (reproduced on the pre-refactor build at 1.0/1.3, so it was the check, not the app).
+  if on_screen "$ui" 'Appearance' || on_screen "$ui" 'Version'; then
     ok "Settings renders at font scale 1.3"
   else
     bad "Settings did not render at font scale 1.3"

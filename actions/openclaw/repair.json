@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "openclaw.repair",
+  "title": "Repair OpenClaw patches",
+  "summary": "Stop the gateway, re-apply the Android patches, migrate legacy state, then start and verify the gateway. Does not run pm2 kill, so Hermes and n8n keep running.",
+  "category": "agents",
+  "requires": {
+    "arch": ["aarch64", "armv8l", "x86_64"],
+    "min_mem_mb": 900,
+    "min_disk_mb": 2500
+  },
+  "steps": [
+    { "id": "stop", "title": "Stop running gateway", "run": "step_pm2_stop",
+      "args": { "name": "openclaw" }, "optional": true, "idempotent": true },
+    { "id": "patches", "title": "Apply Android patches", "run": "step_openclaw_patches",
+      "idempotent": true },
+    { "id": "migrate", "title": "Migrate legacy state", "run": "step_openclaw_migrate",
+      "idempotent": true },
+    { "id": "pm2", "title": "Start and verify the gateway", "run": "step_openclaw_pm2" },
+    { "id": "verify", "title": "Verify CLI", "run": "step_verify_cmd",
+      "args": { "cmd": ["openclaw", "--version"], "timeout_s": 120 } }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "openclaw.start",
+  "title": "Start OpenClaw",
+  "summary": "Start the gateway under PM2 and prove it has a real PID. Clears stale gateway locks first; does not re-apply patches (use Repair for that).",
+  "category": "agents",
+  "destructive": false,
+  "idempotent": false,
+  "requires": {
+    "tools": ["openclaw"]
+  },
+  "steps": [
+    { "id": "start", "title": "Start the gateway", "run": "step_openclaw_pm2" }
+  ]
+}

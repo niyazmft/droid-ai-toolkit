@@ -66,6 +66,27 @@ object Protocol {
         val status: String,
         val restarts: Int,
         val memMb: Int,
+        /**
+         * The catalog tool this process belongs to (`n8n` for both `n8n` and `n8n-proxy`).
+         *
+         * Null for a PM2 process the engine does not recognise, and for an older engine
+         * that predates the field. [ToolStatePolicy] falls back to the process name.
+         */
+        val tool: String? = null,
+        /** An implementation detail of a tool (the n8n TLS proxy), never shown as a tool. */
+        val internalService: Boolean = false,
+    )
+
+    /**
+     * Where a web tool opens, and its one-time setup password while it still has no owner.
+     *
+     * Supplied by the engine because the app cannot infer it: n8n is HTTPS on the LAN
+     * address, Paperclip binds loopback. Keeping the password here is what makes it
+     * survive the dismissal of the install banner.
+     */
+    data class Web(
+        val url: String,
+        val setupPassword: String? = null,
     )
 
     data class Snapshot(
@@ -82,6 +103,8 @@ object Protocol {
          * difference between a disabled button with a reason and a bare exit 3.
          */
         val checks: Map<String, Boolean> = emptyMap(),
+        /** Open addresses supplied by the engine, keyed by tool. */
+        val web: Map<String, Web> = emptyMap(),
     ) {
         /**
          * Version string for a catalog tool, or "" when this snapshot does not carry one.
@@ -108,6 +131,9 @@ object Protocol {
          * "0 of 8 installed".
          */
         fun isInstalled(key: String): Boolean = tools.installed[key] ?: versionOf(key).isNotBlank()
+
+        /** Where this tool opens in a browser, when the engine supplied an address. */
+        fun webFor(key: String): Web? = web[key]
 
         /** Every tool the engine reports as present, as a set of catalog keys. */
         fun installedKeys(): Set<String> =
@@ -196,6 +222,15 @@ object Protocol {
          */
         val reclaimed: Pair<Int, Int>? by lazy { reclaimedOf(events) }
 
+        /**
+         * n8n's LAN URL and one-time setup password, when this run produced them.
+         *
+         * `step_n8n_lan` emits this as a `data` payload. Without it the password that the
+         * engine printed lived only in a log file the app cannot read, so the app could
+         * install n8n but not tell the user how to open it.
+         */
+        val setup: SetupInfo? by lazy { setupOf(events) }
+
         /** A failure in two parts: a sentence to act on, and the evidence. */
         fun failure(
             exitCode: Int,
@@ -225,6 +260,20 @@ object Protocol {
             .mapNotNull { it.optJSONObject("payload") }
             .firstOrNull { it.has("reclaimed_mb") }
             ?.let { p -> p.optInt("reclaimed_mb") to p.optInt("shims") }
+
+    private fun setupOf(evs: List<JSONObject>): SetupInfo? =
+        evs
+            .filter { it.optString("t") == "data" }
+            .mapNotNull { it.optJSONObject("payload") }
+            .firstOrNull { it.optBoolean("n8n_setup") }
+            ?.let { p ->
+                val url = p.optString("url")
+                if (url.isBlank()) {
+                    null
+                } else {
+                    SetupInfo(url, p.optString("setup_password").takeIf { it.isNotBlank() })
+                }
+            }
 
     private fun snapshotOf(evs: List<JSONObject>): Snapshot? {
         val payload =
@@ -283,6 +332,23 @@ object Protocol {
                     payload.optJSONObject("checks")?.let { obj ->
                         obj.keys().asSequence().associateWith { k -> obj.optBoolean(k) }
                     } ?: emptyMap(),
+                web =
+                    payload.optJSONObject("web")?.let { obj ->
+                        obj
+                            .keys()
+                            .asSequence()
+                            .mapNotNull { k ->
+                                obj.optJSONObject(k)?.let { w ->
+                                    val url = w.optString("url")
+                                    if (url.isBlank()) {
+                                        null
+                                    } else {
+                                        val password = w.optString("setup_password")
+                                        k to Web(url, password.takeIf { it.isNotBlank() })
+                                    }
+                                }
+                            }.toMap()
+                    } ?: emptyMap(),
                 services =
                     (0 until services.length()).map { i ->
                         val s = services.getJSONObject(i)
@@ -291,6 +357,8 @@ object Protocol {
                             status = s.optString("status"),
                             restarts = s.optInt("restarts"),
                             memMb = s.optInt("mem_mb"),
+                            tool = s.optString("tool").takeIf { it.isNotBlank() && it != "null" },
+                            internalService = s.optBoolean("internal"),
                         )
                     },
             )
@@ -413,6 +481,16 @@ object Protocol {
     data class Failure(
         val headline: String,
         val details: List<String> = emptyList(),
+    )
+
+    /**
+     * Where n8n is reachable, and the one-time password while no owner account exists.
+     *
+     * [password] is null once an owner exists; the engine then leaves the setup gate off.
+     */
+    data class SetupInfo(
+        val url: String,
+        val password: String? = null,
     )
 
     /** Phrases for the preconditions the catalog can name, in the app's voice. */

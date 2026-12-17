@@ -2,12 +2,11 @@
   "schema": 1,
   "id": "ollama.uninstall",
   "title": "Remove Ollama",
-  "summary": "Uninstall the Ollama package. Downloaded model weights are not removed.",
+  "summary": "Stop Ollama, remove the pkg package and its PM2 entry. Downloaded model weights are not removed.",
   "category": "utilities",
   "destructive": true,
   "requires": {},
   "steps": [
-    { "id": "uninstall", "title": "Uninstall package", "run": "step_pkg_remove",
-      "args": { "packages": ["ollama"] } }
+    { "id": "uninstall", "title": "Stop and remove the package", "run": "step_ollama_uninstall" }
   ]
 }

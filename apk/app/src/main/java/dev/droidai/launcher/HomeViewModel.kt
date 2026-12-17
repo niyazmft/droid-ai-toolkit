@@ -65,6 +65,8 @@ data class HomeState(
     val capacity: Protocol.Action? = null,
     /** Packages other than this app that can run commands in Termux. */
     val foreign: List<String> = emptyList(),
+    /** n8n's LAN URL and one-time setup password, from the last successful LAN step. */
+    val setup: Protocol.SetupInfo? = null,
 )
 
 /**
@@ -168,6 +170,19 @@ class HomeViewModel(
      * else goes straight through.
      */
     fun onRun(action: Protocol.Action) {
+        // A deliberate stop is not news, and the supervisor must not undo it. Clear the mark
+        // when a Start is requested; if that start fails, the next stopped check is news again.
+        when {
+            action.id.endsWith(".stop") -> markStopped(action.id.substringBefore('.'), true)
+            action.id.endsWith(".start") -> markStopped(action.id.substringBefore('.'), false)
+            action.id.endsWith(".uninstall") -> {
+                val tool = action.id.substringBefore('.')
+                markStopped(tool, false)
+                Prefs.setSeenOnline(Prefs.seenOnline.value - tool)
+                Prefs.setAlertedStops(Prefs.alertedStops.value - tool)
+                StopAlerts.cancel(app, tool)
+            }
+        }
         val snap = _state.value.snapshot
         val short =
             snap != null &&
@@ -205,6 +220,29 @@ class HomeViewModel(
     fun dismissFailure() {
         _state.update { it.copy(failure = null) }
         persistFailure(null)
+    }
+
+    /**
+     * Record that a tool was stopped on purpose (or that it is being started again).
+     *
+     * The supervisor reads the same preference: an intentional stop neither alerts nor gets
+     * auto-restarted, while a tool that comes back clears the mark so its next crash is news.
+     */
+    private fun markStopped(
+        tool: String,
+        byUser: Boolean,
+    ) {
+        if (tool.isBlank()) return
+        Prefs.markStoppedOnPurpose(tool, byUser)
+        // Either direction invalidates an alert for this tool: a deliberate stop is not news,
+        // and a user-requested Start is the response to the alert.
+        StopAlerts.cancel(app, tool)
+        Prefs.setAlertedStops(Prefs.alertedStops.value - tool)
+    }
+
+    /** Clear the n8n setup banner once the owner account exists or the user is done with it. */
+    fun dismissSetup() {
+        _state.update { it.copy(setup = null) }
     }
 
     /**
@@ -284,7 +322,8 @@ class HomeViewModel(
         // is not: Refresh is a USER run too, and tapping it to ask "is it fixed now?" must not
         // delete the sentence that says what was broken.
         if (args.getOrNull(1) == "run") {
-            _state.update { it.copy(failure = null) }
+            // A new action replaces the previous verdict and the previous setup hint.
+            _state.update { it.copy(failure = null, setup = null) }
             persistFailure(null)
         }
         when (Runner.send(app, args, Origin.USER, label)) {
@@ -303,7 +342,9 @@ class HomeViewModel(
         // The supervisor polls through the same transport; its result must not overwrite the
         // record of what the user actually just did.
         if (fromUser) {
-            _state.update { it.copy(raw = result.stdout, steps = parsed.steps) }
+            _state.update {
+                it.copy(raw = result.stdout, steps = parsed.steps, setup = parsed.setup ?: it.setup)
+            }
             persistSteps(parsed.steps)
         }
 

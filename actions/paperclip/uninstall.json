@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "paperclip.uninstall",
+  "title": "Remove Paperclip",
+  "summary": "Stop the Paperclip service and its PM2 entry. Source code and the PostgreSQL database are preserved; deep removal is in the TUI.",
+  "category": "workflows",
+  "destructive": true,
+  "requires": {},
+  "steps": [
+    { "id": "uninstall", "title": "Stop Paperclip", "run": "step_paperclip_uninstall" }
+  ]
+}

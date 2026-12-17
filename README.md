@@ -5,7 +5,7 @@
 </p>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-1.18.0-blue.svg)](https://github.com/niyazmft/droid-ai-toolkit)
+[![Version](https://img.shields.io/badge/version-1.19.0-blue.svg)](https://github.com/niyazmft/droid-ai-toolkit)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Termux)-green.svg)](https://termux.dev/)
 
 A high-performance, automated toolkit for running AI tools — [OpenClaw](https://github.com/the-claw-team/openclaw), [Gemini CLI](https://github.com/google/gemini-cli), [n8n](https://github.com/n8n-io/n8n), [Ollama](https://ollama.com), [Hermes](https://hermes-agent.nousresearch.com), [Nanobot](https://github.com/nanobot-ai/nanobot), [Pi](https://github.com/earendil-works/pi-coding-agent), and [Paperclip](https://github.com/paperclipai/paperclip) — natively on non-rooted Android devices. This toolkit bypasses kernel restrictions (`renameat2`), patches hardcoded system paths, and optimizes execution for mobile environments.
@@ -110,7 +110,7 @@ Optional, and only if you want the feature it enables:
 
 ### Install
 
-1. Download **`droid-ai-0.1.0.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases).
+1. Download **`droid-ai-0.1.2.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases).
 2. Open it and allow your browser or file manager to install unknown apps when Android asks.
 3. Launch **Droid AI** and tap **Set up** — it provisions the toolkit into Termux and reports what
    it is missing if something is.
@@ -151,7 +151,7 @@ Execute the following command to start the interactive toolkit:
 curl -sSL https://raw.githubusercontent.com/niyazmft/droid-ai-toolkit/main/install.sh | bash
 ```
 
-> 📝 **What happens next:** The script launches an interactive TUI menu (`gum` if available, otherwise `whiptail`). Pick one tool at a time — downloads happen in the terminal. It is safe to re-run the script at any time. Keep Termux open and avoid switching apps during installation, as Android's Low Memory Killer may silently terminate the process. Individual tool installs typically take 2–15 minutes depending on your device and network.
+> 📝 **What happens next:** A first piped run fetches the toolkit checkout into `~/droid-ai-toolkit` and re-executes that copy, so the TUI and the Android app run identical code; later runs refresh it. Then it launches an interactive TUI menu (`gum` if available, otherwise `whiptail`). Pick one tool at a time — downloads happen in the terminal. It is safe to re-run the script at any time. Keep Termux open and avoid switching apps during installation, as Android's Low Memory Killer may silently terminate the process. Individual tool installs typically take 2–15 minutes depending on your device and network.
 >
 > 💡 **Already installed?** The toolkit offers **[R] Repair** (re-applies the Android patches, in
 > seconds) and **[U] Update** (latest upstream, patches re-applied). Neither overwrites the patches

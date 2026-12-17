@@ -33,6 +33,11 @@
       "idempotent": true
     },
     {
+      "id": "prepare",
+      "title": "Prepare (reinstall cleans first)",
+      "run": "step_nanobot_prepare"
+    },
+    {
       "id": "install",
       "title": "pip install nanobot-ai",
       "run": "step_pip_install",

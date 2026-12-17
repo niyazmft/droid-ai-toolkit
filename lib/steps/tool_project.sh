@@ -16,19 +16,27 @@
 #   ~/.local/share/pnpm/tools/<tool>/         package.json + node_modules (per tool)
 #   $PREFIX/bin/<bin>                         exec wrapper -> that tool's binary
 
-tool_root() {
-    printf '%s/tools' "${PNPM_TOOL_ROOT:-$HOME/.local/share/pnpm}"
-}
+# tool_root/tool_dir live in lib/core/pnpm.sh, so the TUI can use them too.
 
-tool_dir() {
-    printf '%s/%s' "$(tool_root)" "$1"
+# _pnpm_requested_version <params-json> -- a caller's --arg version= value, or empty.
+#
+# The spec's args.spec is the default; the TUI's OpenClaw [L]/[V] choices pass
+# --arg version=... and that wins. Kept separate so it can be tested without pnpm.
+_pnpm_requested_version() {
+    local params="${1:-}"
+    [ -n "$params" ] || params='{}'
+    printf '%s' "$params" | jq -r '.version // empty' 2>/dev/null
 }
 
 step_pnpm_tool() {
-    local step="$1" tool name spec dir current heap rc backup=""
+    local step="$1" tool name spec dir current heap rc backup="" params requested
     tool=$(printf '%s' "$step" | jq -r '.args.tool // empty')
     name=$(printf '%s' "$step" | jq -r '.args.name // empty')
     spec=$(printf '%s' "$step" | jq -r '.args.spec // "latest"')
+    params="${3:-}"
+    [ -n "$params" ] || params='{}'
+    requested=$(_pnpm_requested_version "$params")
+    [ -n "$requested" ] && spec="$requested"
 
     if [ -z "$tool" ] || [ -z "$name" ]; then
         echo "step_pnpm_tool: args.tool and args.name are required"
@@ -127,6 +135,9 @@ step_pm2_stop() {
     command -v pm2 >/dev/null 2>&1 || return 0
     [ -f "$HOME/.pm2/pm2.pid" ] || return 0
     pm2 stop "$name" 2>/dev/null || true
+    # Record the stopped state: a boot script that resurrects the last dump must not
+    # bring back a tool the user deliberately stopped.
+    pm2 save >/dev/null 2>&1 || true
     echo "stopped $name (if it was running)"
 }
 
