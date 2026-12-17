@@ -150,5 +150,30 @@ else
 fi
 t_contains "$(grep -m1 '^TOOLKIT_VERSION=' "$REPO_ROOT/paperclip_manual_install.sh")" 'v1.12.1' \
     "the installer pins the release carrying the Paperclip assets"
+t_contains "$(grep -m1 '^PAPERCLIP_TAG=' "$REPO_ROOT/paperclip_manual_install.sh")" 'v0.3.1' \
+    "the Paperclip clone is pinned to the dist-asset tag"
+# shellcheck disable=SC2016  # the literal variable is what the script must contain
+if grep -q -- '--branch "$PAPERCLIP_TAG"' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 0 0 "the clone uses the pinned tag"
+else
+    t_eq 1 0 "the clone uses the pinned tag"
+fi
+if grep -q -- '--frozen-lockfile' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 0 0 "the installer requests a frozen lockfile"
+else
+    t_eq 1 0 "the installer requests a frozen lockfile"
+fi
+lock="$REPO_ROOT/assets/paperclip-lock-v0.3.1.yaml"
+if [ -f "$lock" ]; then
+    t_eq 0 0 "the sanitized v0.3.1 lockfile is present"
+    t_eq 0 "$(grep -c 'sharp@' "$lock")" "the v0.3.1 lockfile has no sharp native package"
+    if [ "$(grep -c '@esbuild/android-arm64' "$lock")" -gt 0 ]; then
+        t_eq 0 0 "the v0.3.1 lockfile has Android esbuild packages"
+    else
+        t_eq 1 0 "the v0.3.1 lockfile has Android esbuild packages"
+    fi
+else
+    t_eq 1 0 "the sanitized v0.3.1 lockfile is present"
+fi
 
 t_exit

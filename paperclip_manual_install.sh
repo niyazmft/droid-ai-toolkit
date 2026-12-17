@@ -13,6 +13,13 @@ PREFIX=${PREFIX:-"/data/data/com.termux/files/usr"}
 
 set -euo pipefail
 cd "$HOME" || exit 1
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# The clone and the two prebuilt tarballs must describe the same Paperclip release.
+# The repo's v0.3.1 tag is 63c62e3 (2026-03-12); cloning HEAD instead gives a much
+# newer dependency tree than the v0.3.1 dist assets and is not a valid install.
+PAPERCLIP_TAG="v0.3.1"
+DIST_VERSION="$PAPERCLIP_TAG"
 
 # The Paperclip v0.3.1 dist tarballs are release assets, not part of the APK
 # release. The newest toolkit release (v1.18.0) carries only the APK, so asking
@@ -70,13 +77,18 @@ pass "Memory guard set (1024MB heap, serial pnpm)"
 # ══════════════════════════════════════════════════════════════
 info "Step 3: Cloning Paperclip repository..."
 rm -rf "$HOME/paperclip"
-if git clone --depth 1 https://github.com/paperclipai/paperclip.git "$HOME/paperclip"; then
-    pass "Clone OK"
+if git clone --depth 1 --branch "$PAPERCLIP_TAG" https://github.com/paperclipai/paperclip.git "$HOME/paperclip"; then
+    pass "Clone OK ($PAPERCLIP_TAG)"
 else
-    fail "Clone failed (network?)"
+    fail "Clone failed for $PAPERCLIP_TAG (network?)"
     exit 1
 fi
 cd "$HOME/paperclip" || exit 1
+CLONED_TAG=$(git describe --tags --exact-match HEAD 2>/dev/null || true)
+if [ "$CLONED_TAG" != "$PAPERCLIP_TAG" ]; then
+    fail "checkout is $CLONED_TAG, not exactly $PAPERCLIP_TAG"
+    exit 1
+fi
 
 # ══════════════════════════════════════════════════════════════
 # Step 4: Pre-install patches
@@ -93,8 +105,29 @@ fi
 if [ -f server/package.json ]; then
     jq 'del(.dependencies["embedded-postgres"])' server/package.json > tmp.json && mv tmp.json server/package.json
 fi
-if [ -f pnpm-lock.yaml ] && grep -q "embedded-postgres" pnpm-lock.yaml; then
-    rm -f pnpm-lock.yaml
+# Prefer the sanitized lockfile built from this exact tag. It was generated after
+# these same patches, so --frozen-lockfile can skip the expensive graph resolution
+# that was killing Termux on 8x. Fall back to resolving only when the asset is
+# missing (for example a standalone downloaded copy of this script).
+LOCKFILE_SRC=""
+for candidate in \
+    "${SCRIPT_DIR}/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "${TOOLKIT_DIR:-}/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/droid-ai-toolkit/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/assets/paperclip-lock-${PAPERCLIP_TAG}.yaml" \
+    "$HOME/paperclip-lock-${PAPERCLIP_TAG}.yaml"; do
+    [ -n "$candidate" ] && [ -f "$candidate" ] && { LOCKFILE_SRC="$candidate"; break; }
+done
+if [ -n "$LOCKFILE_SRC" ]; then
+    cp "$LOCKFILE_SRC" pnpm-lock.yaml
+    LOCKFILE_ARGS="--frozen-lockfile"
+    pass "Using frozen lockfile from $LOCKFILE_SRC"
+else
+    if [ -f pnpm-lock.yaml ] && grep -q "embedded-postgres" pnpm-lock.yaml; then
+        rm -f pnpm-lock.yaml
+    fi
+    LOCKFILE_ARGS="--no-frozen-lockfile"
+    warn "Sanitized lockfile not found; pnpm will resolve the tree (higher memory)"
 fi
 export SHARP_IGNORE_GLOBAL_LIBVIPS=1
 # Stub ensure-plugin-build-deps.mjs — it throws if typescript/tsc is absent.
@@ -124,10 +157,10 @@ if command -v pm2 >/dev/null 2>&1; then
 fi
 sync 2>/dev/null || true
 PNPM_STORE=$(pnpm store path 2>/dev/null || echo "")
-if [ -z "$PNPM_STORE" ] || [ ! -d "$PNPM_STORE" ] || [ "$(find "$PNPM_STORE" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" -lt 10 ]; then
-    PNPM_INSTALL_FLAGS="--no-frozen-lockfile --ignore-scripts --production"
-else
-    PNPM_INSTALL_FLAGS="--prefer-offline --ignore-scripts --production"
+PNPM_INSTALL_FLAGS="$LOCKFILE_ARGS --ignore-scripts --production"
+if [ -n "$PNPM_STORE" ] && [ -d "$PNPM_STORE" ] \
+   && [ "$(find "$PNPM_STORE" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" -ge 10 ]; then
+    PNPM_INSTALL_FLAGS="$PNPM_INSTALL_FLAGS --prefer-offline"
 fi
 rm -f install.log; touch install.log
 EXIT=0
@@ -248,7 +281,6 @@ fi
 # ══════════════════════════════════════════════════════════════
 # Step 7: Source selection — local assets or GitHub download
 # ══════════════════════════════════════════════════════════════
-DIST_VERSION="v0.3.1"
 ASSET_SOURCE=""
 if [ -f "$HOME/assets/paperclip-dist-${DIST_VERSION}.tar.gz" ] && [ -f "$HOME/assets/paperclip-ui-dist-${DIST_VERSION}.tar.gz" ]; then
     echo ""
@@ -396,9 +428,11 @@ else
 fi
 
 # ══════════════════════════════════════════════════════════════
-# Step 10: Stub sqlite3 (can't compile native module on Android)
+# Step 10: Stub modules that Android cannot build
 # ══════════════════════════════════════════════════════════════
-info "Step 10: Stubbing sqlite3 native module..."
+info "Step 10: Stubbing unsupported modules..."
+# v0.3.1 has no sqlite3 dependency, so this must not be the gate for the
+# embedded-postgres and vite stubs. Each module is handled independently.
 SQLITE3_DIR="$HOME/paperclip/node_modules/.pnpm/sqlite3@5.1.7/node_modules/sqlite3"
 if [ -d "$SQLITE3_DIR" ]; then
     mkdir -p "$SQLITE3_DIR/build" "$SQLITE3_DIR/lib"
@@ -418,29 +452,34 @@ module.exports.Database = Database;
 JSEOF
     cp "$SQLITE3_DIR/lib/sqlite3.js" "$SQLITE3_DIR/index.js"
     cp "$SQLITE3_DIR/lib/sqlite3.js" "$SQLITE3_DIR/build/node_sqlite3.node"
-    # Also stub embedded-postgres (not supported on Android)
-    EMBED_DIR="$HOME/paperclip/node_modules/.pnpm/embedded-postgres@18.1.0-beta.16/node_modules/embedded-postgres"
-    if [ -d "$EMBED_DIR" ]; then
-        mkdir -p "$HOME/paperclip/node_modules/embedded-postgres"
-        cat > "$HOME/paperclip/node_modules/embedded-postgres/package.json" << 'EMBEOF'
+    pass "sqlite3 stubbed"
+else
+    info "sqlite3 is not in this dependency tree; skipping its stub"
+fi
+
+# Also stub embedded-postgres (not supported on Android). It remains a CLI
+# dependency even though the server uses external PostgreSQL.
+EMBED_DIR="$HOME/paperclip/node_modules/.pnpm/embedded-postgres@18.1.0-beta.16/node_modules/embedded-postgres"
+if [ -d "$EMBED_DIR" ]; then
+    mkdir -p "$HOME/paperclip/node_modules/embedded-postgres"
+    cat > "$HOME/paperclip/node_modules/embedded-postgres/package.json" << 'EMBEOF'
 {"name":"embedded-postgres","version":"0.0.0","main":"./stub.js","type":"commonjs"}
 EMBEOF
-        cat > "$HOME/paperclip/node_modules/embedded-postgres/stub.js" << 'STUBEOF'
+    cat > "$HOME/paperclip/node_modules/embedded-postgres/stub.js" << 'STUBEOF'
 module.exports = class EmbeddedPostgres { start() { return Promise.resolve(); } stop() { return Promise.resolve(); } };
 STUBEOF
-    fi
-    # Also stub vite (devDependency missing due to --production, but imported by server/src/app.ts)
-    mkdir -p "$HOME/paperclip/node_modules/vite"
-    cat > "$HOME/paperclip/node_modules/vite/package.json" << 'VITEOF'
+    pass "embedded-postgres stubbed"
+fi
+
+# Vite is a devDependency missing under --production but imported by the server.
+mkdir -p "$HOME/paperclip/node_modules/vite"
+cat > "$HOME/paperclip/node_modules/vite/package.json" << 'VITEOF'
 {"name":"vite","version":"5.0.0","main":"./index.js","type":"commonjs"}
 VITEOF
-    cat > "$HOME/paperclip/node_modules/vite/index.js" << 'VITESTUBEOF'
+cat > "$HOME/paperclip/node_modules/vite/index.js" << 'VITESTUBEOF'
 module.exports = { createServer: async () => ({ middlewares: (req,res,next)=>next(), listen: async ()=>{} }) };
 VITESTUBEOF
-    pass "sqlite3, embedded-postgres, and vite stubbed"
-else
-    warn "sqlite3 package not found — may already be stubbed"
-fi
+pass "vite stubbed"
 
 # ══════════════════════════════════════════════════════════════
 # Step 11: Start PostgreSQL + create DB
