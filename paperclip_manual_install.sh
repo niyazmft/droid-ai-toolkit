@@ -558,6 +558,9 @@ mkdir -p "$HOME/paperclip/config" "$HOME/paperclip/instances/default/secrets"
 od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$HOME/paperclip/instances/default/secrets/master.key"
 AUTH_SECRET="paperclip-dev-$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
 JWT_SECRET="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+INSTANCE="$HOME/paperclip/instances/default"
+mkdir -p "$INSTANCE/logs" "$INSTANCE/secrets" "$INSTANCE/data/storage"
+UPDATED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 cat > "$HOME/paperclip/config/paperclip.env" <<EOF
 DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip
 PORT=3100
@@ -580,23 +583,56 @@ module.exports = {
       DATABASE_URL: 'postgres://paperclip:paperclip@localhost:5432/paperclip',
       NODE_OPTIONS: '--max-old-space-size=1024',
       PAPERCLIP_HOME: '${HOME}/paperclip',
+      PAPERCLIP_INSTANCE_ID: 'default',
       NODE_ENV: 'production',
-      PAPERCLIP_MIGRATION_AUTO_APPLY: 'true'
+      PAPERCLIP_MIGRATION_AUTO_APPLY: 'true',
+      PAPERCLIP_AGENT_JWT_SECRET: '${JWT_SECRET}',
+      BETTER_AUTH_SECRET: '${AUTH_SECRET}'
     }
   }]
 };
 EOF
-# Write config to BOTH ~/paperclip/ (server) and ~/.paperclip/ (CLI default home)
-# so that 'pnpm paperclipai run' resolves external PostgreSQL on port 5432.
-# Always overwrite — the CLI may have auto-generated an embedded-postgres config
-# on first run before our installer could write the correct external postgres config.
-# Note: we include $meta and logging so the CLI 'onboard' command considers it valid.
-# shellcheck disable=SC2016
-PAPERCLIP_CFG_JSON='{"$meta":{"version":"1"},"logging":{"type":"file","dir":"logs"},"database":{"mode":"postgres","connectionString":"postgres://paperclip:paperclip@localhost:5432/paperclip"},"server":{"bind":"loopback","host":"127.0.0.1","port":3100,"allowedHostnames":["127.0.0.1","localhost"]}}'
+# v0.3.1's config schema: $meta.version is the number 1 and needs updatedAt/source;
+# logging uses mode/logDir; server uses deploymentMode/exposure, not bind.
+PAPERCLIP_CFG_JSON=$(jq -n \
+    --arg updated "$UPDATED_AT" \
+    --arg db "postgres://paperclip:paperclip@localhost:5432/paperclip" \
+    --arg logs "$HOME/paperclip/instances/default/logs" \
+    --arg storage "$HOME/paperclip/instances/default/data/storage" \
+    --arg key "$HOME/paperclip/instances/default/secrets/master.key" \
+    '{
+        "$meta": { version: 1, updatedAt: $updated, source: "configure" },
+        database: { mode: "postgres", connectionString: $db },
+        logging: { mode: "file", logDir: $logs },
+        server: {
+            deploymentMode: "local_trusted",
+            exposure: "private",
+            host: "127.0.0.1",
+            port: 3100,
+            allowedHostnames: ["127.0.0.1", "localhost"],
+            serveUi: true
+        },
+        auth: { baseUrlMode: "auto", disableSignUp: false },
+        storage: { provider: "local_disk", localDisk: { baseDir: $storage } },
+        secrets: {
+            provider: "local_encrypted",
+            strictMode: false,
+            localEncrypted: { keyFilePath: $key }
+        }
+    }')
 for cfg_dir in "$HOME/paperclip/instances/default" "$HOME/.paperclip/instances/default"; do
-    mkdir -p "$cfg_dir/secrets"
+    mkdir -p "$cfg_dir/secrets" "$cfg_dir/logs"
     echo "$PAPERCLIP_CFG_JSON" > "$cfg_dir/config.json"
-    echo -e "DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip\nNODE_ENV=production\nPAPERCLIP_MIGRATION_AUTO_APPLY=true" > "$cfg_dir/.env"
+    cat > "$cfg_dir/.env" <<EOF
+DATABASE_URL=postgres://paperclip:paperclip@localhost:5432/paperclip
+NODE_ENV=production
+PAPERCLIP_MIGRATION_AUTO_APPLY=true
+PAPERCLIP_AGENT_JWT_SECRET=${JWT_SECRET}
+BETTER_AUTH_SECRET=${AUTH_SECRET}
+NODE_OPTIONS=--max-old-space-size=1024
+PAPERCLIP_HOME=${HOME}/paperclip
+PAPERCLIP_INSTANCE_ID=default
+EOF
     [ ! -f "$cfg_dir/secrets/master.key" ] && \
         od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$cfg_dir/secrets/master.key"
 done

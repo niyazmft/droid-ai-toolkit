@@ -163,6 +163,21 @@ if grep -q -- '--frozen-lockfile' "$REPO_ROOT/paperclip_manual_install.sh"; then
 else
     t_eq 1 0 "the installer requests a frozen lockfile"
 fi
+# v0.3.1 rejects the old config shape. Keep the generated schema in lockstep.
+# shellcheck disable=SC2016  # these are literal strings that must appear in the script
+for key in '"$meta": { version: 1' 'mode: "file"' 'deploymentMode: "local_trusted"' 'PAPERCLIP_AGENT_JWT_SECRET=${JWT_SECRET}'; do
+    if grep -Fq "$key" "$REPO_ROOT/paperclip_manual_install.sh"; then
+        t_eq 0 0 "the installer writes v0.3.1 config: $key"
+    else
+        t_eq 1 0 "the installer writes v0.3.1 config: $key"
+    fi
+done
+if grep -Fq '"version":"1"' "$REPO_ROOT/paperclip_manual_install.sh" || \
+   grep -Fq '"bind":"loopback"' "$REPO_ROOT/paperclip_manual_install.sh"; then
+    t_eq 1 0 "the installer no longer writes the old Paperclip config"
+else
+    t_eq 0 0 "the installer no longer writes the old Paperclip config"
+fi
 lock="$REPO_ROOT/assets/paperclip-lock-v0.3.1.yaml"
 if [ -f "$lock" ]; then
     t_eq 0 0 "the sanitized v0.3.1 lockfile is present"
