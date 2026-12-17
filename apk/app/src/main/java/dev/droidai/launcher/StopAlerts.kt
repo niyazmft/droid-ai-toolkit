@@ -69,6 +69,9 @@ internal object StopAlerts {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(open)
+                // Some OEM shades (EMUI on the test device) treat a tap on a grouped child as
+                // the group's intent and lose the tool extra. An explicit action still works.
+                .addAction(0, "Open", open)
                 .build()
         runCatching { manager.notify(id, notification) }
     }

@@ -713,9 +713,11 @@ with an engine-supplied URL, **Manage** for an agent, **Update** for an installe
   Start from Home → running; Home says "1 tool running", "1 running, 1 stopped" or
   "Nothing is running" truthfully; running row opens the card; deep link opens Tools; an
   intentional Stop leaves the supervisor at "Stopped by you" with no alert after the grace.
-  The unexpected-stop alert path is covered by `StopAlertPolicyTest`; a device E2E for it was
-  not completed because the only service tool on y6 would be auto-restarted (and Termux was
-  running a user agent session, so injecting a shell stop was unsafe).
+  An unexpected stop (simulated by clearing `stopped_on_purpose` after an app Stop, with
+  auto-restart off) posted **"OpenClaw stopped"** on the `tool_stopped` channel after the
+  grace, and Start cleared it. On y6's EMUI shade, tapping a grouped child opened the group's
+  intent rather than the alert's tool extra, so the alert also carries an explicit **Open**
+  action; the tool extra itself is verified with `am start --es dev.droidai.launcher.TOOL`.
 
 ### UI map (v0.1.0) — the shape the owner settled on
 
