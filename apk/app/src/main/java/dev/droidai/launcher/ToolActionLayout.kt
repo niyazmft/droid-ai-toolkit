@@ -18,7 +18,24 @@ internal data class ToolActionLayout(
     val openPrimary: Boolean,
     val direct: List<Protocol.Action>,
     val menu: List<Protocol.Action>,
-)
+) {
+    /**
+     * Fit fewer direct actions by moving the tail of the row into More.
+     *
+     * The UI measures the rendered labels and picks the largest prefix that fits beside the
+     * overflow icon. The first action is always kept when it can be: it carries the primary
+     * styling.
+     */
+    fun withDirectCount(count: Int): ToolActionLayout {
+        val keep = count.coerceIn(0, direct.size)
+        if (keep == direct.size) return this
+        val dropped = direct.drop(keep)
+        return copy(
+            direct = direct.take(keep),
+            menu = (menu + dropped).sortedBy(::actionRank),
+        )
+    }
+}
 
 internal object ToolActionLayoutPolicy {
     fun layout(
@@ -64,7 +81,7 @@ internal object ToolActionLayoutPolicy {
                 // Start on a tool that is already installed, or Stop on a tool that is not
                 // running, is noise.
                 .filterNot { it.id.endsWith(".start") || it.id.endsWith(".stop") }
-                .sortedBy(::rank)
+                .sortedBy(::actionRank)
 
         return ToolActionLayout(
             openPrimary = primary == ToolStatePolicy.Primary.OPEN && hasUrl,
@@ -77,16 +94,16 @@ internal object ToolActionLayoutPolicy {
         actions: List<Protocol.Action>,
         predicate: (Protocol.Action) -> Boolean,
     ): Protocol.Action? = actions.firstOrNull(predicate)
-
-    /** Service controls first, catalog maintenance after, removal last. */
-    private fun rank(action: Protocol.Action): Int =
-        when {
-            action.destructive -> 6
-            action.id.endsWith(".stop") -> 0
-            action.id.endsWith(".start") -> 1
-            action.id.endsWith(".restart") -> 2
-            action.id.endsWith(".install") -> 3
-            action.id.endsWith(".repair") -> 4
-            else -> 5
-        }
 }
+
+/** Service controls first, catalog maintenance after, removal last. */
+private fun actionRank(action: Protocol.Action): Int =
+    when {
+        action.destructive -> 6
+        action.id.endsWith(".stop") -> 0
+        action.id.endsWith(".start") -> 1
+        action.id.endsWith(".restart") -> 2
+        action.id.endsWith(".install") -> 3
+        action.id.endsWith(".repair") -> 4
+        else -> 5
+    }

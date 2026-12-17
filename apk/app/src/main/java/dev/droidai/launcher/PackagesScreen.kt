@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,13 +49,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -625,63 +629,109 @@ private fun ToolRow(
         // Up to three direct actions, then More for the rest. The first is the filled
         // primary: Open for a web tool, Restart for an agent, Start when stopped, Update
         // for a CLI, Install when absent. The engine still owns every action.
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (layout.openPrimary) {
-                UiPill(
-                    label = stringResource(R.string.tools_open),
-                    onClick = { state.url?.let(onOpenUrl) },
-                    enabled = !running && row.supported && state.url != null,
-                    compact = true,
-                )
+        //
+        // The third button is conditional: measure the labels at the current font scale and
+        // keep the largest prefix that fits beside More. On a large-text phone the third
+        // action moves into More instead of wrapping the row or clipping the menu.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            val density = LocalDensity.current
+            val textMeasurer = rememberTextMeasurer()
+            val openLabel = stringResource(R.string.tools_open)
+            val compactPadding = 16.dp
+            val gap = 3.dp
+            val moreWidth = 40.dp
+
+            fun labelWidth(label: String) =
+                with(density) {
+                    textMeasurer
+                        .measure(
+                            AnnotatedString(label),
+                            style = UiType.pill,
+                            maxLines = 1,
+                            softWrap = false,
+                        ).size.width
+                        .toDp()
+                } + compactPadding
+
+            val openWidth = if (layout.openPrimary) labelWidth(openLabel) else 0.dp
+            val directWidths =
+                layout.direct.map { labelWidth(actionLabel(it, row.installed, isRunning)) }
+            val minimum = if (layout.openPrimary) 0 else minOf(1, layout.direct.size)
+
+            fun fits(count: Int): Boolean {
+                val shown = layout.withDirectCount(count)
+                val more = if (shown.menu.isNotEmpty()) moreWidth else 0.dp
+                val items = (if (layout.openPrimary) 1 else 0) + count + if (more > 0.dp) 1 else 0
+                val total =
+                    openWidth +
+                        directWidths.take(count).fold(0.dp) { sum, width -> sum + width } +
+                        more +
+                        gap * (items - 1).coerceAtLeast(0)
+                return total <= maxWidth
             }
-            layout.direct.forEachIndexed { index, action ->
-                val isPrimary = !layout.openPrimary && index == 0
-                UiPill(
-                    label = actionLabel(action, row.installed, isRunning),
-                    onClick = { onRun(action) },
-                    enabled = !running && usable(action),
-                    ghost = !isPrimary,
-                    compact = true,
-                )
-            }
-            if (layout.menu.isNotEmpty()) {
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(40.dp),
-                        enabled = !running,
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.tools_more_actions_for, row.title),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        layout.menu.forEach { action ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        actionLabel(action, row.installed, isRunning),
-                                        color =
-                                            if (action.destructive) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                    )
-                                },
-                                enabled = usable(action),
-                                onClick = {
-                                    menuOpen = false
-                                    onRun(action)
-                                },
+
+            var directCount = layout.direct.size
+            while (directCount > minimum && !fits(directCount)) directCount--
+            val shown = layout.withDirectCount(directCount)
+
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (shown.openPrimary) {
+                    UiPill(
+                        label = openLabel,
+                        onClick = { state.url?.let(onOpenUrl) },
+                        enabled = !running && row.supported && state.url != null,
+                        compact = true,
+                    )
+                }
+                shown.direct.forEachIndexed { index, action ->
+                    val isPrimary = !shown.openPrimary && index == 0
+                    UiPill(
+                        label = actionLabel(action, row.installed, isRunning),
+                        onClick = { onRun(action) },
+                        enabled = !running && usable(action),
+                        ghost = !isPrimary,
+                        compact = true,
+                    )
+                }
+                if (shown.menu.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(40.dp),
+                            enabled = !running,
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.tools_more_actions_for, row.title),
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            shown.menu.forEach { action ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            actionLabel(action, row.installed, isRunning),
+                                            color =
+                                                if (action.destructive) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                        )
+                                    },
+                                    enabled = usable(action),
+                                    onClick = {
+                                        menuOpen = false
+                                        onRun(action)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

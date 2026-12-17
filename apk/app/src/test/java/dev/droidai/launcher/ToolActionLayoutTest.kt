@@ -133,6 +133,29 @@ class ToolActionLayoutTest {
     }
 
     @Test
+    fun `fitting fewer buttons moves the tail of the row into More`() {
+        val full = ToolActionLayoutPolicy.layout(ToolStatePolicy.Primary.RESTART, openclaw, hasUrl = false)
+        val fitted = full.withDirectCount(2)
+        assertEquals(listOf("openclaw.start", "openclaw.stop"), ids(fitted.direct))
+        assertEquals(
+            listOf("openclaw.install", "openclaw.repair", "openclaw.uninstall"),
+            ids(fitted.menu),
+        )
+    }
+
+    @Test
+    fun `a web tool keeps Open plus Stop when Restart moves to More`() {
+        val full = ToolActionLayoutPolicy.layout(ToolStatePolicy.Primary.OPEN, n8n, hasUrl = true)
+        val fitted = full.withDirectCount(1)
+        assertTrue(fitted.openPrimary)
+        assertEquals(listOf("n8n.stop"), ids(fitted.direct))
+        assertEquals(
+            listOf("n8n.start", "n8n.install", "n8n.repair", "n8n.uninstall"),
+            ids(fitted.menu),
+        )
+    }
+
+    @Test
     fun `the direct row never exceeds three actions`() {
         val many =
             openclaw +

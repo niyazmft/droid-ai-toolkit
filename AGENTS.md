@@ -15,7 +15,7 @@ pnpm install               # Install linter deps (pnpm@10.32.1 enforced via pack
 pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint → compat → action specs → shellcheck (read-only)
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
-(cd apk && ./gradlew :app:testDebugUnitTest)     # 114 JVM tests (pure logic: parsers, policies)
+(cd apk && ./gradlew :app:testDebugUnitTest)     # 116 JVM tests (pure logic: parsers, policies)
 bash tests/run.sh                                # Engine tests: 21 scripts, 305 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
@@ -693,9 +693,10 @@ Update/Repair/Remove for a web tool).
 - `status` supplies `services[].tool`, `services[].internal` (the n8n proxy), and a `web` map
   keyed by tool (`n8n` URL + optional setup password, `paperclip` loopback URL). The app must
   not infer addresses.
-- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux". Three compact
-  pills plus More fit a 296 dp action row at 1.3× font scale on y6; `FlowRow` wraps rather than
-  clipping if a larger scale is used. The first direct action is the filled primary.
+- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux". It measures the
+  action labels at the current font scale and keeps the largest prefix that fits beside More:
+  y6 at 1.3× keeps Restart/Stop/Update, at 1.5× moves Update into More. The row never wraps into
+  a second line; `FlowRow` is only a safety net. The first direct action is the filled primary.
 - **Home is stateful now, not a count of online processes.** It derives the same state per
   installed tool, shows a **Stopped** section with a Start button, groups running processes by
   tool (n8n + proxy is one row), keeps command-line tools under "Installed" with "Ready", and
