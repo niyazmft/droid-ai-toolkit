@@ -259,7 +259,7 @@ template is not followed"* — and reopened the same day once the template was f
 | Merge request | <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> |
 | Target | `fdroid/fdroiddata` `master` |
 | Source | `niyazmft/fdroiddata`, branch `add-dev.droidai.launcher` |
-| App commit | `be2324aa70ff6ef89051dc3bb430a27ca9740f14` (tag `apk-v0.1.1`), versionCode 2 |
+| App commit | `0c29042f94369017e94becde71ceb6f137478f64` (tag `apk-v0.1.2`), versionCode 3 |
 | Title | `New app: Droid AI` |
 | Files | `metadata/dev.droidai.launcher.yml` only |
 
