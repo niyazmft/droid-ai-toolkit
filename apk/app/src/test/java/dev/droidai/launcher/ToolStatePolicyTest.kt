@@ -53,10 +53,10 @@ class ToolStatePolicyTest {
     }
 
     @Test
-    fun `a running agent leads with Manage, because it has no web page`() {
+    fun `a running agent leads with Restart, because it has no web page`() {
         val v = view("openclaw", services = listOf(service("openclaw", mem = 120, restarts = 2)))
         assertEquals(ToolStatePolicy.State.RUNNING, v.state)
-        assertEquals(ToolStatePolicy.Primary.MANAGE, v.primary)
+        assertEquals(ToolStatePolicy.Primary.RESTART, v.primary)
         assertEquals(120, v.memMb)
         assertEquals(2, v.restarts)
         assertNull(v.url)
@@ -124,7 +124,7 @@ class ToolStatePolicyTest {
     fun `an older engine without tool fields is mapped by process name`() {
         val v = view("n8n", services = listOf(service("n8n", tool = null)))
         assertEquals(ToolStatePolicy.State.RUNNING, v.state)
-        assertEquals(ToolStatePolicy.Primary.MANAGE, v.primary)
+        assertEquals(ToolStatePolicy.Primary.RESTART, v.primary)
     }
 
     @Test

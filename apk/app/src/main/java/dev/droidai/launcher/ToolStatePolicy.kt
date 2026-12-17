@@ -29,7 +29,7 @@ internal object ToolStatePolicy {
         BLOCKED,
     }
 
-    enum class Primary { INSTALL, START, OPEN, MANAGE, UPDATE }
+    enum class Primary { INSTALL, START, OPEN, RESTART, UPDATE }
 
     data class View(
         val state: State,
@@ -91,7 +91,7 @@ internal object ToolStatePolicy {
             when (state) {
                 State.NOT_INSTALLED, State.BLOCKED -> Primary.INSTALL
                 State.STOPPED -> Primary.START
-                State.RUNNING -> if (address != null) Primary.OPEN else Primary.MANAGE
+                State.RUNNING -> if (address != null) Primary.OPEN else Primary.RESTART
                 State.READY -> Primary.UPDATE
             }
 

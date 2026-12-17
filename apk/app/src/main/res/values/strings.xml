@@ -139,7 +139,6 @@
     <string name="tools_stop">Stop</string>
     <string name="tools_restart">Restart</string>
     <string name="tools_open">Open</string>
-    <string name="tools_manage">Manage</string>
     <string name="tools_ready">Ready in Termux</string>
     <string name="tools_running_mb">Running · %1$d MB</string>
     <string name="tools_running_restarts">Running · %1$d MB · %2$d restarts</string>

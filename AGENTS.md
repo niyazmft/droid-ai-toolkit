@@ -15,7 +15,7 @@ pnpm install               # Install linter deps (pnpm@10.32.1 enforced via pack
 pnpm run lint:all          # Full gate: ESLint → Stylelint → Markdownlint → compat → action specs → shellcheck (read-only)
 pnpm run lint:actions      # Validate actions/*.json: schema, ids, step primitives
 (cd apk && ./gradlew :app:assembleDebug)          # Build the APK (JDK 17 + Android SDK 34)
-(cd apk && ./gradlew :app:testDebugUnitTest)     # 105 JVM tests (pure logic: parsers, policies)
+(cd apk && ./gradlew :app:testDebugUnitTest)     # 114 JVM tests (pure logic: parsers, policies)
 bash tests/run.sh                                # Engine tests: 21 scripts, 305 assertions
 ANDROID_SERIAL=<serial> bash scripts/apk-smoke.sh  # 8 device checks against a real phone
 ```
@@ -681,9 +681,10 @@ asset). Facts that matter when touching it:
 
 A stopped tool used to have no Start button: the app called only `service.resurrect`, and a
 card's primary action was the first non-destructive catalog entry ("Update"). The cards now
-decide from state (`ToolStatePolicy`, tested): **Start** when stopped, **Open** for a web tool
-with an engine-supplied URL, **Manage** for an agent, **Update** for an installed CLI. The
-`⋯` menu holds Stop, Restart (the same action), Update/Repair, and Remove.
+show up to three direct actions plus More (`ToolActionLayoutPolicy`, tested):
+**Restart, Stop, Update** for an agent; **Open, Stop, Restart** for a web tool; **Start,
+Update, Repair** when stopped; **Update, Repair** for a CLI. More holds Repair/Remove (or
+Update/Repair/Remove for a web tool).
 
 - Every long-running tool has `start` and `stop` actions; Start works without an existing PM2
   entry, calls `pm2 save`, and verifies a real PID. `n8n.start` recreates the editor and its
@@ -692,8 +693,9 @@ with an engine-supplied URL, **Manage** for an agent, **Update** for an installe
 - `status` supplies `services[].tool`, `services[].internal` (the n8n proxy), and a `web` map
   keyed by tool (`n8n` URL + optional setup password, `paperclip` loopback URL). The app must
   not infer addresses.
-- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux"; a stopped card's
-  primary is Start.
+- `PackagesScreen` shows "Running · 317 MB", "Stopped", or "Ready in Termux". Three compact
+  pills plus More fit a 296 dp action row at 1.3× font scale on y6; `FlowRow` wraps rather than
+  clipping if a larger scale is used. The first direct action is the filled primary.
 - **Home is stateful now, not a count of online processes.** It derives the same state per
   installed tool, shows a **Stopped** section with a Start button, groups running processes by
   tool (n8n + proxy is one row), keeps command-line tools under "Installed" with "Ready", and
@@ -730,7 +732,7 @@ with an engine-supplied URL, **Manage** for an agent, **Update** for an installe
   arrow was tried and removed as redundant — do not reintroduce one.
 - Screens: **Home** (truthful verdict + *Stopped* with Start + *Running now* grouped by tool +
   *Installed* for command-line tools + recommended tool when empty), **Tools** (catalog cards,
-  with Start/Open/Manage controls), **Device** (`About this phone`: facts, installed software,
+  with direct Start/Stop/Restart/Open controls), **Device** (`About this phone`: facts, installed software,
   memory/swap chart), **Settings** (Startup & services — including "Tell me when a tool stops" —
   → Termux & safety → Diagnostics → Appearance → Version), **Raw Output** (under Settings →
   Diagnostics).
