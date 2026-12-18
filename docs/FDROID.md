@@ -171,7 +171,14 @@ icon is taken from the APK, so `images/icon.png` is not required.
 The catalogue can install **n8n**, whose Sustainable Use License is not OSI-approved
 (see `ATTRIBUTIONS.md`). F-Droid's definition: *"applied to apps that, although Free
 Software themselves, promote other Non-Free applications or plugins."* Declaring it
-proactively in the recipe is better than being told to add it.
+proactively in the recipe is better than being told to add it. The recipe gives the
+reason in F-Droid's per-locale form:
+
+```yml
+AntiFeatures:
+  NonFreeAdd:
+    en-US: Can install n8n, which is under the Sustainable Use License.
+```
 
 Note what does **not** apply: `NonFreeNet`, `Tracking`, `Ads`, `NonFreeDep` — the app
 has no network permission, no analytics, and Termux is free software in F-Droid.
@@ -304,6 +311,17 @@ Two traps that cost time:
   `AutoName` (`fdroid checkupdates --auto` rewrites the metadata and the job fails on the diff)
   and a stale `scandelete: [assets]` (`ERROR: Unused scandelete path` — the entry only suppresses
   a file that trips the scanner, and `assets/Cover.png` never does).
+
+### Review round: 0.1.2, the old build, and `fdroid rewritemeta` (2026-12-18)
+
+`@linsui` reviewed the 0.1.2 update and asked for three things: remove the old version, add
+the reasons for the AntiFeatures (in the per-locale mapping shown above), and fix the
+pipeline. The pipeline failure was the `fdroid rewritemeta` job: canonical output puts a
+blank line between two `Builds` entries, and the file lacked it before `- versionName: 0.1.2`.
+Removing the 0.1.1 entry left one build, so the file is now byte-identical after
+`fdroid rewritemeta` and `fdroid lint` exits 0 against master with fdroidserver 2.4.6.
+The metadata keeps only version 0.1.2 / versionCode 3 (commit
+`0c29042f94369017e94becde71ceb6f137478f64`).
 
 Still open: their review, and the README flip that happens only once the package appears in the
 repo (README currently says to sideload the release APK, which stays true until then).
