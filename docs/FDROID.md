@@ -8,7 +8,7 @@ F-Droid's current [Inclusion Policy][ip], [Build Metadata Reference][bmr],
 [Anti-Features][af] and [description/graphics docs][desc].
 
 - Recipe draft: [`fdroid/dev.droidai.launcher.yml`](../fdroid/dev.droidai.launcher.yml)
-- Listing text: `apk/fastlane/metadata/android/en-US/` (title, summary, description, changelog)
+- Listing text: `fastlane/metadata/android/en-US/` (title, summary, description, changelog)
 
 ---
 
@@ -35,8 +35,8 @@ repository. Everything the recipe needs already works with the monorepo:
 
 | F-Droid feature | Use in this repo |
 | --- | --- |
-| `subdir: apk` | Gradle project is `apk/`; `assembleRelease` runs there |
-| Metadata path `<subdir>/fastlane/metadata/android/<locale>/` | `apk/fastlane/metadata/android/en-US/` (explicitly supported) |
+| `subdir: apk/app` | Gradle builds the app module in `apk/app/`, so `assembleRelease`'s output lands in `apk/app/build/outputs/apk/release/` and fdroidserver finds it without an `output:` override |
+| Metadata path `fastlane/metadata/android/<locale>/` (repo root) | `fastlane/metadata/android/en-US/` — always scanned, independent of `subdir` |
 | `SourceCode` / `IssueTracker` / `License` | repo root — MIT covers app and engine alike |
 | `scandelete` / `scanignore` | none needed today; paths are repo-root relative, so `assets` would mean `assets/` |
 | `UpdateCheckMode: Tags` with regex | `^apk-v([0-9.]+)$` ignores the `v1.x` toolkit tags |
@@ -153,8 +153,8 @@ F-Droid needs at least the summary and full description; screenshots are what ma
 app appear in the *Latest* tab and what reviewers use to understand a UI they cannot
 easily run (this app is useless without Termux, so reviewers rely on screenshots).
 
-At `apk/fastlane/metadata/android/en-US/` (valid because the recipe sets `subdir: apk`;
-the path must be `<subdir>/fastlane/metadata/android/<locale>/`):
+At `fastlane/metadata/android/en-US/` (repo root; fdroidserver scans root `fastlane/`
+regardless of `subdir`, and `<subdir>/fastlane/` as an alternative):
 
 - `title.txt`, `short_description.txt` (41 chars, max 80), `full_description.txt` (1.9 KB, max 4000)
 - `changelogs/1.txt`, `changelogs/2.txt` (filename = versionCode)
@@ -203,7 +203,8 @@ above API 29 — so the feature is Android 9–12 only today. Add
 *"The app does nothing until the user pastes a line into another app."* It is real:
 Termux gates `RUN_COMMAND` behind `allow-external-apps`, and one app cannot flip
 another app's setting. The app shows the exact line, offers a copy button, and
-re-checks automatically. This is in `MaintainerNotes`; keep it there.
+re-checks automatically. This was in `MaintainerNotes`, which the reviewer asked to
+remove, so the constraint is stated in the MR description and here instead.
 
 ## 3. What is needed — checklist
 
@@ -219,7 +220,7 @@ re-checks automatically. This is in `MaintainerNotes`; keep it there.
        with the F-Droid line. Not before — it would be a false claim today.
 5. [ ] `AGENTS.md` (release section): record the versionCode rule, the `apk-v*` tag
        scheme, and the signing decision.
-6. [x] Screenshots: `apk/fastlane/.../images/phoneScreenshots/{1..4}.png`. Optional
+6. [x] Screenshots: `fastlane/.../images/phoneScreenshots/{1..4}.png`. Optional
        feature graphic still missing.
 7. [x] Tag app releases, e.g. `git tag -a apk-v0.1.2 -m "Droid AI 0.1.2"` and push both — the
        recipe points at that tag.
@@ -249,8 +250,8 @@ regenerated.
 
 2. [x] Fork `fdroiddata` on GitLab, add the metadata file, push a branch, open an MR
        titled `New app: Droid AI (dev.droidai.launcher)` — see the submission record below.
-3. [ ] Answer the review: attach screenshots, point at `MaintainerNotes`, and state the
-       Termux/manual-setting constraint up front.
+3. [ ] Answer the review: attach screenshots and state the Termux/manual-setting
+       constraint up front.
 
 Expect days-to-weeks for review, then the APK appears in the main repo signed with
 F-Droid's key. Nothing else about the engine changes — `install.sh --api` is untouched
@@ -266,7 +267,7 @@ template is not followed"* — and reopened the same day once the template was f
 | Merge request | <https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59911> |
 | Target | `fdroid/fdroiddata` `master` |
 | Source | `niyazmft/fdroiddata`, branch `add-dev.droidai.launcher` |
-| App commit | `0c29042f94369017e94becde71ceb6f137478f64` (tag `apk-v0.1.2`), versionCode 3 |
+| App commit | `0c29042f94369017e94becde71ceb6f137478f64` (tag `apk-v0.1.2`), versionCode 3; recipe `commit` is `d2b04a9c645ba71986701f7f2b3dfc6f42f81048` (same source + `fastlane/` moved to the repo root) |
 | Title | `New app: Droid AI` |
 | Files | `metadata/dev.droidai.launcher.yml` only |
 
@@ -325,6 +326,34 @@ The metadata keeps only version 0.1.2 / versionCode 3 (commit
 
 Still open: their review, and the README flip that happens only once the package appears in the
 repo (README currently says to sideload the release APK, which stays true until then).
+
+### Review round: MaintainerNotes, subdir/output, and the GitHub APK (2026-12-18/19)
+
+`@linsui` asked for three more things after the 0.1.2 metadata update:
+
+1. **Remove `MaintainerNotes`.** Removed from the recipe; the notes about Termux, the
+   manual `allow-external-apps` setting and the unsigned release now live in the MR
+   description and this document.
+2. **“Set the subdir and remove the output. The subdir should be set to the path where
+   the build directory will be generated in.”** The recipe now has `subdir: apk/app` and
+   no `output:`. `apk/app` is the Gradle app module — the directory containing
+   `build/outputs/apk/release/app-release-unsigned.apk` — which is exactly where
+   fdroidserver's Gradle auto-detection looks (`<subdir>/build/outputs/apk/release/`).
+3. **“The github apk is unsigned?”** No: the GitHub release asset `droid-ai-0.1.2.apk`
+   is a **debug-signed** `assembleDebug` build for sideloading (verified with
+   `apksigner`: APK Signature Scheme v2, certificate `CN=Android Debug`, and
+   `application-debuggable=true`). What is unsigned is the F-Droid `assembleRelease`
+   output (`app-release-unsigned.apk`), which F-Droid signs with its own key. The two
+   APKs use different signing keys, so switching between them needs an uninstall. The
+   MR description and README now say this explicitly.
+
+**Fastlane move (commit `d2b04a9c645ba71986701f7f2b3dfc6f42f81048`).** Changing `subdir`
+from `apk` to `apk/app` would make fdroidserver skip `apk/fastlane/metadata/android/en-US/`:
+`update.py` only accepts fastlane metadata at the repo root or under `<subdir>/fastlane/`.
+The listing metadata was therefore moved to the repo root `fastlane/metadata/android/en-US/`
+(the location it scans regardless of `subdir`), and the recipe `commit:` was pinned to that
+commit. Only the fastlane folder moved; the app source at that commit is otherwise identical
+to `apk-v0.1.2`.
 
 ## 5. Faster alternatives while the MR is in review
 
