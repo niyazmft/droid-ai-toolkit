@@ -110,16 +110,13 @@ Optional, and only if you want the feature it enables:
 
 ### Install
 
-1. Download **`droid-ai-0.1.2.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases).
+1. Download **`droid-ai-0.1.2.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases) — it is a debug-signed build for sideloading.
 2. Open it and allow your browser or file manager to install unknown apps when Android asks.
 3. Launch **Droid AI** and tap **Set up** — it provisions the toolkit into Termux and reports what
    it is missing if something is.
 4. If the app says it cannot reach Termux, set `allow-external-apps` (above) and tap **Check again**.
 
-**Building it yourself.** From 0.1.1 on, release builds are unsigned by design — F-Droid signs
-them with its own key. For a sideloadable build, either put your own `apk/keystore.properties` in
-place and run `./gradlew :app:assembleRelease`, or use `./gradlew :app:assembleDebug`, which is
-signed with the debug key.
+**Building it yourself.** From 0.1.1 on, release builds (`assembleRelease`) are unsigned by design — F-Droid signs them with its own key. The APK attached to GitHub Releases is built with `assembleDebug`, so it is signed with the Android debug key and installs directly; because the debug key differs from F-Droid's, switching between the GitHub APK and the F-Droid build requires an uninstall. For your own signed release, either put your own `apk/keystore.properties` in place and run `./gradlew :app:assembleRelease`, or use `./gradlew :app:assembleDebug`.
 
 > ⚠️ **Do not use the app's Update button to cross an OpenClaw version your device cannot run.**
 > Some builds are pinned per device because newer ones cannot migrate their own state on Android

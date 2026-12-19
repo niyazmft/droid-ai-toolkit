@@ -18,31 +18,10 @@ Repo: https://github.com/niyazmft/droid-ai-toolkit.git
 Builds:
   - versionName: 0.1.2
     versionCode: 3
-    commit: 0c29042f94369017e94becde71ceb6f137478f64
-    subdir: apk
+    commit: d2b04a9c645ba71986701f7f2b3dfc6f42f81048
+    subdir: apk/app
     gradle:
       - yes
-    output: app/build/outputs/apk/release/app-release-unsigned.apk
-
-MaintainerNotes: |
-  The app has no INTERNET permission and makes no network requests. It is a client for a
-  shell toolkit inside Termux: commands go through com.termux.RUN_COMMAND and Termux performs
-  every download, only after the user taps Install on a specific tool.
-
-  It needs Termux (com.termux, in F-Droid) and one manual setting, allow-external-apps=true in
-  ~/.termux/termux.properties. Android does not let one app change another app's settings, so
-  the app shows the exact line and re-checks automatically. Without Termux it launches,
-  explains what is missing and links to the F-Droid listing.
-
-  Release builds are unsigned by design (signing happens only when a gitignored
-  keystore.properties is present), which is why the output is app-release-unsigned.apk and why
-  reproducible builds are not enabled: there is no developer key to verify against.
-
-  Repo tags v1.x are toolkit releases; app releases use apk-vX.Y.Z, hence the UpdateCheckMode
-  regex. versionCode is bumped by hand in apk/app/build.gradle.kts for every app release.
-
-  NonFreeAdd is declared because the catalogue can install n8n, which is under the Sustainable
-  Use License. Nothing non-free is linked into the APK.
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^apk-v([0-9.]+)$

@@ -711,18 +711,28 @@ release. Facts that matter when touching it:
   `.gitlab/merge_request_templates/Default.md`; fill that template in and tick its boxes.
   The rules it encodes that the first draft broke: `commit` must be the **full 40-char hash**
   (not a tag), the metadata must not carry `Name`/`Summary`/description/images (those live in
-  `apk/fastlane/...`), and auto-update should be on unless explained.
-- Recipe facts that break the build if changed casually: `subdir: apk` (the Gradle project is not
-  the repo root), `output: app/build/outputs/apk/release/app-release-unsigned.apk` (follows from
-  the signing rule above), `AutoUpdateMode: Version` with
+  `fastlane/...`), and auto-update should be on unless explained.
+- Recipe facts that break the build if changed casually: `subdir: apk/app` (the Gradle app
+  module, i.e. the directory that generates `build/outputs/apk/release/`), **no `output:`**
+  (fdroidserver auto-detects `<subdir>/build/outputs/apk/release/*-release-unsigned.apk` when
+  `subdir` is the module dir; adding an `output:` override was removed on reviewer request at
+  MR !59911), no `MaintainerNotes` (removed on the same review), `AutoUpdateMode: Version` with
   `UpdateCheckMode: Tags ^apk-v([0-9.]+)$` (repo tags are `v1.x` *toolkit* tags, hence the
   prefix), and `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
   `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
+  The recipe's `commit` is `d2b04a9` (the commit that moved `fastlane/` to the repo root); it is
+  newer than tag `apk-v0.1.2` (`0c29042`) but has identical app source — the move was needed
+  because fdroidserver only scans fastlane metadata at the repo root or under `<subdir>/fastlane/`.
 - **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
   every build submitted to F-Droid, and the changelog filename *is* the versionCode
-  (`apk/fastlane/metadata/android/en-US/changelogs/3.txt`).
-- Listing copy, screenshots and changelogs live in `apk/fastlane/metadata/android/en-US/`; F-Droid
-  reads that path because of `subdir: apk`.
+  (`fastlane/metadata/android/en-US/changelogs/3.txt`).
+- Listing copy, screenshots and changelogs live in `fastlane/metadata/android/en-US/` at the repo
+  root (fdroidserver scans root `fastlane/` regardless of `subdir`; `apk/fastlane/` would be
+  skipped when `subdir: apk/app`).
+- Signing: the GitHub release asset (`droid-ai-0.1.2.apk`) is **debug-signed** (built with
+  `assembleDebug`, `CN=Android Debug`, v2 signature, `application-debuggable=true`) for
+  sideloading; F-Droid builds `assembleRelease`, which is unsigned without `keystore.properties`,
+  and signs with its own key. Different keys → switching installs needs an uninstall.
 - CI builds `assembleRelease` and asserts the APK is unsigned, so a signing regression fails a PR
   instead of the buildserver.
 - **Do not market the app as F-Droid-installable until the MR is merged** and the package appears
