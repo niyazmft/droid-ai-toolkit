@@ -423,6 +423,57 @@ grep -rl --include='*.js' --include='*.mjs' \
 
 Do not shorten that step's timeout; re-run [R] Repair instead. Re-apply the birthtime pass to the remaining files with the same transformation if you need it in a hurry (`.birthtimeNs !==` → `false`, `.birthtimeNs ===` → `true`), writing `*.bak-android-bt` first.
 
+## OpenClaw session-delete archive publish fails on Android hardlinks (EACCES)
+
+Deleting or resetting a session in OpenClaw 2026.9.x commits the SQLite deletion
+first, stores the transcript blob in `session_transcript_archives`, and then
+publishes the `.zst` file under `agents/<id>/sessions/` with
+`fs.linkSync(tempPath, archivePath)` inside `publishEncodedSessionTranscriptArchive`
+(the chunk is `dist/session-accessor.sqlite-lifecycle-state-*.mjs`). Android/Termux
+refuses hardlinks under `/data/data` with `EACCES`, and that block only tolerates
+`EEXIST`, so every delete throws:
+
+```text
+Session deletion committed, but 1 transcript archive file export(s) remain pending in SQLite; retry the operation to publish them.
+```
+
+Observed on y6 (2026-12-18): the agent was deleting Zulip threads via
+`openclaw sessions delete`; each `sessions.delete` RPC failed after 24–42 s, and
+because a deletion also republishes the pending backlog the count climbed 1 → 4.
+Incoming Telegram dispatch and the heartbeat then failed with the same error while
+the agent retried. `published_at` stays NULL on the pending rows forever.
+`patch_openclaw_links` did not help — its `grep -rlZ` / `read` loop is a no-op
+(`read` without `-d ''` never splits NUL-delimited paths), so it silently skipped
+the file.
+
+**The fix is `patch_openclaw_archive_publish`** (`lib/patches/openclaw.sh`, wired
+into `apply_patches()` right after `patch_openclaw_sqlite_archive`). It keeps the
+`linkSync` attempt and adds a copy fallback when the filesystem reports
+hardlink-unsupported (`EACCES`, `EPERM`, `ENOTSUP`, `EOPNOTSUPP`, `ENOSYS`,
+`EXDEV`) using `fs.copyFileSync(tempPath, archivePath, fs.constants.COPYFILE_EXCL)`
+— the same no-clobber semantics as `link()`, and the existing sha256 check still
+proves the published bytes. It searches by content across every chunk in `dist`,
+backs up to `*.bak-archive-publish`, verifies by marker
+(`droid-ai-toolkit: archive publish copy fallback`), is idempotent, and reports
+`patch_missing` when upstream moves the block. Pinned by
+`tests/engine/openclaw_archive_publish_test.sh`.
+
+Before the patch the only thing keeping y6 alive was the Zulip plugin's
+`extensions/zulip/dist/src/zulip/session-archive-repair.js`, which copies pending
+blobs out of SQLite and marks them published every 120 s. That hid the bug between
+ticks but every delete still failed while pending rows existed, and it does not run
+at all when Zulip is disabled — the host patch is the actual fix.
+
+Verified on y6: `node --check` passes on the patched chunk; calling
+`publishEncodedSessionTranscriptArchive` on the device now returns the archive
+path (before: `EACCES`); the real
+`dist/config/sessions/session-accessor.sqlite-archive.worker.js` publish worker
+returns `{"type":"published",...}` with a matching sha256 against a scratch copy
+of the agent DB; the gateway restarted healthy (Telegram polling started,
+`/health` live) and `session_transcript_archives` is 41 rows with 0 pending and
+0 publish errors. Because the patch edits `dist/`, a native `openclaw update`
+wipes it — re-run **[R] Repair** after an update.
+
 ## Zulip Plugin Management (v1.15.3+)
 
 A dedicated sub-menu **[Z] Zulip Plugin** under AGENTS → OpenClaw provides:

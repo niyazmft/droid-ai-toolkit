@@ -109,6 +109,9 @@ usage_end() {
     wall=0
     if [ "${USAGE_T0_MS:-0}" -gt 0 ] && [ "$now_ms" -gt 0 ]; then
         wall=$(( now_ms - USAGE_T0_MS ))
+        # The wall clock can step backwards (NTP sync on a CI runner), which
+        # makes the elapsed time negative. Clamp it like _usage_seconds does.
+        [ "$wall" -lt 0 ] && wall=0
     fi
     usage_cpu
     user_s=$(_usage_seconds $(( USAGE_U_MS - ${USAGE_T0_U:-0} )))

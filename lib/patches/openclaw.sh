@@ -465,6 +465,103 @@ PYOCARC
         "HARDLINK_FALLBACK_CODES in the bundled chunks (replacement did not verify; $already already-patched)"
 }
 
+# OpenClaw 2026.9.x deletes a session's transcript in SQLite first and then
+# publishes the archive file with `fs.linkSync(tempPath, archivePath)` (an atomic
+# no-clobber link) inside `publishEncodedSessionTranscriptArchive`. Android/Termux
+# blocks hardlinks inside app-private storage with EACCES, and that block only
+# tolerates EEXIST — so every session delete/reset that archives a transcript
+# commits the deletion and then throws:
+#
+#   Session deletion committed, but N transcript archive file export(s) remain
+#   pending in SQLite; retry the operation to publish them.
+#
+# The row keeps published_at NULL, and because a deletion republishes pending
+# archives too, the error then fails every sessions.delete and (seen on y6,
+# 2026-12-18) inbound dispatch and the heartbeat while the agent retried. The
+# Zulip plugin works around it by copying the blob out of SQLite every 120s
+# (extensions/zulip/dist/src/zulip/session-archive-repair.js); this patches the
+# host path itself so that workaround is no longer needed.
+#
+# The replacement keeps the hardlink attempt and adds a copy fallback for the
+# errors a filesystem without hardlink support returns. COPYFILE_EXCL preserves
+# link()'s no-clobber semantics, and the existing sha256 verification still
+# proves the published bytes. Applied across every chunk that carries the
+# publication block, verified by effect, idempotent.
+patch_openclaw_archive_publish() {
+    local silent=$1
+    [ -n "$OPENCLAW_ROOT" ] && [ -d "$OPENCLAW_ROOT" ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+
+    local DIST="$OPENCLAW_ROOT/dist"
+    [ -d "$DIST" ] || return 0
+
+    local marker='droid-ai-toolkit: archive publish copy fallback'
+    local targets already=0
+    targets=$(grep -rlF 'fs.linkSync(tempPath, archivePath);' "$DIST" 2>/dev/null | grep -v '\.bak' | while IFS= read -r f; do
+        grep -qF "$marker" "$f" 2>/dev/null || printf '%s\n' "$f"
+    done)
+    already=$(grep -rlF "$marker" "$DIST" 2>/dev/null | grep -vc '\.bak' || true)
+
+    if [ -z "$targets" ]; then
+        if [ "$already" -gt 0 ]; then
+            if [[ "$silent" != "silent" ]]; then
+                success_msg "Already patched ($already chunk(s))"
+            fi
+            return 0
+        fi
+        patch_missing "patch_openclaw_archive_publish" \
+            "publishEncodedSessionTranscriptArchive's fs.linkSync(tempPath, archivePath) in dist — session deletes will keep failing with pending transcript archives on Android"
+        return 0
+    fi
+
+    if [[ "$silent" != "silent" ]]; then
+        status_msg "Patching OpenClaw transcript archive publish for Android (copy fallback)"
+    fi
+
+    local patched_n=0 f
+    while IFS= read -r f; do
+        [ -f "$f" ] || continue
+        grep -qF "$marker" "$f" 2>/dev/null && continue
+        cp "$f" "${f}.bak-archive-publish" 2>/dev/null || true
+        if python3 - "$f" <<'PYOCARP'
+import sys
+
+path = sys.argv[1]
+data = open(path, encoding="utf-8", errors="replace").read()
+
+old = "\ttry {\n\t\tfs.linkSync(tempPath, archivePath);\n\t} catch (error) {\n\t\tif (error.code !== \"EEXIST\") throw error;\n\t} finally {\n\t\tfs.rmSync(tempPath, { force: true });\n\t}"
+new = "\ttry {\n\t\tfs.linkSync(tempPath, archivePath);\n\t} catch (error) {\n\t\tif (error.code === \"EEXIST\") {\n\t\t\t/* A peer published the archive first; the sha256 check below verifies it. */\n\t\t} else if ([\"EACCES\", \"EPERM\", \"ENOTSUP\", \"EOPNOTSUPP\", \"ENOSYS\", \"EXDEV\"].includes(error.code)) {\n\t\t\t/* droid-ai-toolkit: archive publish copy fallback — Android rejects hardlinks (EACCES).\n\t\t\t * COPYFILE_EXCL keeps link()'s no-clobber semantics; the sha256 check below\n\t\t\t * still verifies the published archive. */\n\t\t\ttry {\n\t\t\t\tfs.copyFileSync(tempPath, archivePath, fs.constants.COPYFILE_EXCL);\n\t\t\t} catch (copyError) {\n\t\t\t\tif (copyError.code !== \"EEXIST\") throw copyError;\n\t\t\t}\n\t\t} else throw error;\n\t} finally {\n\t\tfs.rmSync(tempPath, { force: true });\n\t}"
+
+count = data.count(old)
+if count != 1:
+    sys.exit("archive publish block not found or not unique (count=%d)" % count)
+data = data.replace(old, new)
+open(path, "w", encoding="utf-8", errors="replace").write(data)
+PYOCARP
+        then
+            # Verify by effect: a replacement that did not land must not be
+            # reported as success.
+            if grep -qF "$marker" "$f" 2>/dev/null; then
+                patched_n=$((patched_n + 1))
+            else
+                cp "${f}.bak-archive-publish" "$f" 2>/dev/null || true
+            fi
+        else
+            cp "${f}.bak-archive-publish" "$f" 2>/dev/null || true
+        fi
+    done < <(printf '%s\n' "$targets")
+
+    if [ "$patched_n" -gt 0 ]; then
+        if [[ "$silent" != "silent" ]]; then
+            success_msg "Patched $patched_n chunk(s)"
+        fi
+        return 0
+    fi
+
+    patch_missing "patch_openclaw_archive_publish" \
+        "publishEncodedSessionTranscriptArchive's linkSync block (replacement did not verify; $already already-patched)"
+}
+
 # OpenClaw publishes migration artifacts (session transcripts, snapshot files) by
 # hardlink, and records a filesystem *identity* receipt for each one. Android
 # rejects hardlinks (EACCES), so the copy fallback publishes them as ordinary
