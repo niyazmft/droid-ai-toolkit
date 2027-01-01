@@ -19,6 +19,11 @@
   },
   "steps": [
     {
+      "id": "node",
+      "title": "Ensure Node.js and pnpm",
+      "run": "step_ensure_node"
+    },
+    {
       "id": "deps",
       "title": "Ensure build tools",
       "run": "step_pkg_install",

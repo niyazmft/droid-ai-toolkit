@@ -32,7 +32,8 @@ What it does not do
 - It does not run Linux commands itself. Everything runs in Termux, as Termux.
 - It does not replace Termux.
 - It has no internet permission and sends no data anywhere. Downloads happen in
-  Termux, and only after you tap Install on a specific tool.
+  Termux: setup fetches the toolkit and a few command-line tools it needs, and
+  each tool is downloaded only when you choose to install it.
 
 Free and open source, MIT licensed. Source, documentation and the terminal
 version of the same toolkit: https://github.com/niyazmft/droid-ai-toolkit

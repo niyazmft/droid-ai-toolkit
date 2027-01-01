@@ -10,6 +10,11 @@
     "tools": ["n8n"]
   },
   "steps": [
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "start", "title": "Start editor and proxy", "run": "step_n8n_lan",
       "args": { "wait_owner": 0 } },
     { "id": "verify", "title": "Verify", "run": "step_n8n_verify" }

@@ -14,6 +14,11 @@
       "retry_on_sigkill": 1 },
     { "id": "verify", "title": "Verify CLI", "run": "step_verify_cmd",
       "args": { "cmd": ["hermes", "--version"], "timeout_s": 180 } },
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "pm2", "title": "Restart gateway under PM2", "run": "step_hermes_pm2",
       "optional": true }
   ]

@@ -87,22 +87,22 @@ t_contains "$(cat "$TMP/pm2.log")" "save" "the stopped state is saved"
 
 # ---- the new actions point at the primitives the app can run -----------------------
 t_eq "step_openclaw_pm2" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/openclaw/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/openclaw/start.json")" \
     "openclaw.start starts and verifies the gateway"
 t_eq "step_hermes_pm2" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/hermes/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/hermes/start.json")" \
     "hermes.start starts the gateway"
 t_eq "step_n8n_lan" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/n8n/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/n8n/start.json")" \
     "n8n.start recreates the editor and proxy"
 t_eq "step_paperclip_start" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/paperclip/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/paperclip/start.json")" \
     "paperclip.start brings PostgreSQL and the server up"
 t_eq "step_ollama_start" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/ollama/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/ollama/start.json")" \
     "ollama.start starts the server"
 t_eq "step_nanobot_start" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/nanobot/start.json")" \
+    "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/nanobot/start.json")" \
     "nanobot.start starts the process"
 t_eq "step_n8n_stop" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/n8n/stop.json")" \
@@ -110,5 +110,12 @@ t_eq "step_n8n_stop" \
 t_eq "step_paperclip_stop" \
     "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/paperclip/stop.json")" \
     "paperclip.stop keeps source and database"
+
+# Every start action ensures PM2 first, so a fresh Termux can Start (not just Install).
+for f in openclaw hermes n8n paperclip ollama nanobot; do
+    t_eq "step_ensure_pm2" \
+        "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/$f/start.json")" \
+        "$f.start ensures PM2 before starting"
+done
 
 t_exit

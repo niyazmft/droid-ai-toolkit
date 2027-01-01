@@ -10,10 +10,20 @@
     "min_disk_mb": 3000
   },
   "steps": [
+    {
+      "id": "node",
+      "title": "Ensure Node.js and pnpm",
+      "run": "step_ensure_node"
+    },
     { "id": "native", "title": "Build native modules", "run": "step_n8n_native",
       "args": { "jobs": 1 }, "idempotent": true },
     { "id": "env", "title": "Write environment file", "run": "step_n8n_env",
       "idempotent": true },
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "lan", "title": "Set up LAN HTTPS (nginx + PM2)", "run": "step_n8n_lan",
       "args": { "wait_owner": 0 }, "idempotent": true },
     { "id": "verify", "title": "Verify", "run": "step_n8n_verify" }

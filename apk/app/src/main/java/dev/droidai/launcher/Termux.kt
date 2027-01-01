@@ -39,9 +39,12 @@ object Termux {
     const val BASH = "/data/data/com.termux/files/usr/bin/bash"
     const val HOME_DIR = "/data/data/com.termux/files/home"
 
+    private val TOOLKIT_REF: String = "apk-v" + BuildConfig.VERSION_NAME
+
     private const val REPO_URL = "https://github.com/niyazmft/droid-ai-toolkit.git"
-    private const val TARBALL_URL =
-        "https://github.com/niyazmft/droid-ai-toolkit/archive/refs/heads/main.tar.gz"
+
+    private val TARBALL_URL =
+        "https://github.com/niyazmft/droid-ai-toolkit/archive/refs/tags/$TOOLKIT_REF.tar.gz"
 
     /**
      * Finds the toolkit in Termux and runs its machine interface.
@@ -65,28 +68,57 @@ object Termux {
         # install_pkg <names...>: the app installs what it needs, so the user never opens Termux
         # for it. `pkg` is only a wrapper and on some devices its mirror check fails ("No mirror
         # or mirror group selected" — its own curl cannot link); plain `apt` still works, so both
-        # are tried, with an `apt update` in between.
+        # are tried, with an `apt update` in between. --force-confold keeps a conffile question
+        # from hanging a headless run.
         install_pkg() {
-          pkg install -y "${'$'}@" >/dev/null 2>&1 && return 0
-          apt update >/dev/null 2>&1
-          apt install -y "${'$'}@" >/dev/null 2>&1 && return 0
+          export DEBIAN_FRONTEND=noninteractive
+          pkg install -y -o Dpkg::Options::=--force-confold "${'$'}@" >/dev/null 2>&1 && return 0
+          pkg update -y -o Dpkg::Options::=--force-confold >/dev/null 2>&1 || true
+          pkg install -y -o Dpkg::Options::=--force-confold "${'$'}@" >/dev/null 2>&1 && return 0
+          apt update >/dev/null 2>&1 || true
+          apt install -y -o Dpkg::Options::=--force-confold "${'$'}@" >/dev/null 2>&1 && return 0
           return 1
         }
+
+        # cmd_works <name>: is the command present AND runnable? `command -v git` passed on
+        # a clean Termux while git died on libcrypto.so.4; checking only presence hid that and
+        # later git-dependent steps failed.
+        cmd_works() {
+          command -v "${'$'}1" >/dev/null 2>&1 || return 1
+          "${'$'}1" --version >/dev/null 2>&1
+        }
+
+        # repair_base_packages: a partially-upgraded Termux can install a binary against a
+        # newer shared library than the one on disk. A full upgrade through apt is the safe
+        # repair when a just-installed command still will not start.
+        repair_base_packages() {
+          export DEBIAN_FRONTEND=noninteractive
+          apt update >/dev/null 2>&1 || true
+          apt full-upgrade -y -o Dpkg::Options::=--force-confold >/dev/null 2>&1 || true
+        }
+
+        REF="$TOOLKIT_REF"
+        DEST="${'$'}HOME/droid-ai-toolkit"
 
         # 1. jq is what `install.sh --api` refuses to run without, so it is checked before
         #    anything else — including an existing checkout, which used to be exec'd straight away
         #    and then fail on a device where jq had gone missing.
-        if ! command -v jq >/dev/null 2>&1; then
+        if ! cmd_works jq; then
           install_pkg jq
         fi
-        if ! command -v jq >/dev/null 2>&1; then
+        if ! cmd_works jq; then
+          repair_base_packages
+          install_pkg jq
+        fi
+        if ! cmd_works jq; then
           printf '%s\n' '{"t":"error","code":6,"msg":"missing-packages: jq","missing":"jq","hint":"apt update && apt full-upgrade && apt install -y jq"}'
           exit 6
         fi
 
-        # 2. An existing checkout wins: no download, no network.
+        # 2. A checkout of this app's pinned toolkit release wins: no download, no network.
         for d in "${'$'}HOME/droid-ai-toolkit" "${'$'}HOME/toolkit-test"; do
-          if [ -f "${'$'}d/install.sh" ]; then
+          if [ -f "${'$'}d/install.sh" ] && [ -f "${'$'}d/.droidai-toolkit-ref" ] &&
+             [ "${'$'}(cat "${'$'}d/.droidai-toolkit-ref" 2>/dev/null)" = "${'$'}REF" ]; then
             cd "${'$'}d" || exit 1
             exec bash ./install.sh "${'$'}@"
           fi
@@ -95,28 +127,35 @@ object Termux {
         # 3. Fetching needs git/curl/tar; the toolkit itself needs nothing else.
         missing=""
         for c in git curl tar; do
-          command -v "${'$'}c" >/dev/null 2>&1 || missing="${'$'}missing ${'$'}c"
+          cmd_works "${'$'}c" || missing="${'$'}missing ${'$'}c"
         done
         if [ -n "${'$'}missing" ]; then
           install_pkg ${'$'}missing
         fi
         missing=""
         for c in git curl tar; do
-          command -v "${'$'}c" >/dev/null 2>&1 || missing="${'$'}missing ${'$'}c"
+          cmd_works "${'$'}c" || missing="${'$'}missing ${'$'}c"
+        done
+        if [ -n "${'$'}missing" ]; then
+          repair_base_packages
+          install_pkg ${'$'}missing
+        fi
+        missing=""
+        for c in git curl tar; do
+          cmd_works "${'$'}c" || missing="${'$'}missing ${'$'}c"
         done
         if [ -n "${'$'}missing" ]; then
           printf '%s\n' "{\"t\":\"error\",\"code\":6,\"msg\":\"missing-packages:${'$'}missing\",\"missing\":\"${'$'}missing\",\"hint\":\"apt update && apt full-upgrade && apt install -y${'$'}missing\"}"
           exit 6
         fi
 
-        # 4. Download into a temporary directory; move it into place only when it arrived, so a
-        #    failed download cannot leave a half-written checkout behind.
-        DEST="${'$'}HOME/droid-ai-toolkit"
+        # 4. Download the pinned release into a temporary directory; move it into place only
+        #    when it arrived, so a failed download cannot leave a half-written checkout behind.
         TMP="${'$'}HOME/.droid-ai-toolkit-fetch"
         LOG="${'$'}HOME/.droid_ai_toolkit"
         mkdir -p "${'$'}LOG" 2>/dev/null
         rm -rf "${'$'}TMP"
-        if git clone --depth 1 $REPO_URL "${'$'}TMP" >/dev/null 2>"${'$'}LOG/clone.err"; then
+        if git clone --depth 1 --branch "${'$'}REF" $REPO_URL "${'$'}TMP" >/dev/null 2>"${'$'}LOG/clone.err"; then
           :
         elif curl -fsSL $TARBALL_URL -o "${'$'}TMP.tgz" >/dev/null 2>&1 &&
              mkdir -p "${'$'}TMP" &&
@@ -124,6 +163,7 @@ object Termux {
           :
         fi
         if [ -f "${'$'}TMP/install.sh" ]; then
+          printf '%s\n' "${'$'}REF" > "${'$'}TMP/.droidai-toolkit-ref" 2>/dev/null || true
           rm -rf "${'$'}DEST"
           mv "${'$'}TMP" "${'$'}DEST"
           rm -f "${'$'}TMP.tgz"

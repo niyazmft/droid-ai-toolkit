@@ -103,7 +103,7 @@ step_pkg_install() {
     [ "${#pkgs[@]}" -gt 0 ] || return 0
     export DEBIAN_FRONTEND=noninteractive
     echo "pkg install: ${pkgs[*]}"
-    pkg install -y "${pkgs[@]}" 2>&1 | tail -5
+    droidai_pkg_install "${pkgs[@]}" 2>&1 | tail -5
     return "${PIPESTATUS[0]}"
 }
 

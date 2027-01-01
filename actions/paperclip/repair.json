@@ -10,6 +10,11 @@
     "min_disk_mb": 2000
   },
   "steps": [
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "repair", "title": "Patch, start PostgreSQL, restart PM2", "run": "step_paperclip_repair" },
     { "id": "online", "title": "Verify PM2 process", "run": "step_paperclip_verify" }
   ]

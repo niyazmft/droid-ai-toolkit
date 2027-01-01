@@ -29,6 +29,11 @@ after showing the numbers to a human: it is the "install anyway" button, and wit
 that button cannot keep its promise. The preflight event then reports `ok: true` with
 `forced: true`.
 
+`requires.tools` names commands an action needs. Install/start actions provision the
+missing ones through their own steps (`step_ensure_node` installs Node.js + pnpm,
+`step_ensure_pm2` installs PM2); it is not a preflight refusal, because a fresh Termux
+starts without them and the action is what installs them.
+
 It does **not** override `requires.arch` or `requires.predicates`. No amount of intent
 makes a 32-bit device run an aarch64-only tool, or makes `pkg install` find a package the
 repo does not carry; those still return exit 3. A caller that disables the button instead

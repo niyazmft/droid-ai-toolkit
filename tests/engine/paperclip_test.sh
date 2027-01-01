@@ -123,7 +123,7 @@ t_eq "" \
     "$(jq -r '(.requires.predicates // []) | join(" ")' "$REPO_ROOT/actions/paperclip/install.json")" \
     "the install no longer requires a pre-running PostgreSQL"
 t_eq "step_paperclip_repair" \
-    "$(jq -r '.steps[0].run' "$REPO_ROOT/actions/paperclip/repair.json")" \
+    "$(jq -r '.steps[] | select(.id == "repair") | .run' "$REPO_ROOT/actions/paperclip/repair.json")" \
     "paperclip.repair uses the repair step"
 t_eq "step_paperclip_start" \
     "$(jq -r '.steps[] | select(.id == "start") | .run' "$REPO_ROOT/actions/paperclip/install.json")" \

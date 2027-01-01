@@ -1,7 +1,7 @@
 # Publishing Droid AI on F-Droid
 
 Status: **submission in review.** The four blockers are fixed; what remains is the
-`fdroiddata` merge request review. Target build: **0.1.2 / versionCode 3**, unsigned.
+`fdroiddata` merge request review. Target build: **0.1.3 / versionCode 4**, unsigned.
 
 Everything below was checked against the repo as of `bdc8dc1` and against
 F-Droid's current [Inclusion Policy][ip], [Build Metadata Reference][bmr],
@@ -59,13 +59,13 @@ Revisit only if: the app grows its own contributors and issue tracker; the engin
 files keep needing `scandelete` exceptions; or the APK becomes a paid/commercial
 product with a licence different from the engine's.
 
-One review risk the monorepo makes visible (it exists either way): `Termux.kt` fetches
-`refs/heads/main` at runtime, so the *engine* a user runs is not the commit that was
-reviewed. Pinning the fetch to the app's own `apk-v*` tag is the natural follow-up,
-but it is not drop-in: the app clones `--depth 1` and the toolkit's update path
-expects a real checkout, so a shallow tag clone would break updates. Raise it with the
-reviewers as "engine updates are user-initiated per tool", do not change it for the
-first submission.
+The engine fetch is pinned to the reviewed app release. `Termux.kt` derives the ref
+from `BuildConfig.VERSION_NAME` (`apk-v0.1.3`), clones/downloads that tag's archive,
+and writes a `.droidai-toolkit-ref` marker into the checkout. A checkout whose marker
+matches the app's ref is reused without network; a stale or unmarked checkout is
+replaced from the pinned tag once the download succeeds. The toolkit checkout has no
+self-update of its own, so a shallow tag clone is sufficient for `--api` mode (the
+piped TUI bootstrap still refreshes its own copy from `main`).
 
 ## 2. Blockers and fixes
 
@@ -131,12 +131,12 @@ exists) and was left alone to keep this change out of the engine.
 
 ### P0-3. App versioning vs repo versioning — prepared
 
-The repo tags are **toolkit** versions (`v1.19.0`), while the app is `0.1.2`
-(versionCode 3). `UpdateCheckMode: Tags` would therefore fire on toolkit releases and
+The repo tags are **toolkit** versions (`v1.20.0`), while the app is `0.1.3`
+(versionCode 4). `UpdateCheckMode: Tags` would therefore fire on toolkit releases and
 try to publish an unchanged APK.
 
-Applied: **0.1.2 / versionCode 3** (`aapt2 dump badging` confirms), with `changelogs/3.txt`,
-and the recipe pinned to the tag `apk-v0.1.2`.
+Applied: **0.1.3 / versionCode 4** (`aapt2 dump badging` confirms), with `changelogs/4.txt`,
+and the recipe pinned to the tag `apk-v0.1.3`.
 
 1. Tag app releases separately: `apk-v0.1.2`, `apk-v0.2.0`, …
 2. Bump `versionCode` for **every** submitted build (it must increase even when only
@@ -354,6 +354,34 @@ The listing metadata was therefore moved to the repo root `fastlane/metadata/and
 (the location it scans regardless of `subdir`), and the recipe `commit:` was pinned to that
 commit. Only the fastlane folder moved; the app source at that commit is otherwise identical
 to `apk-v0.1.2`.
+
+### Review round: 0.1.3 and the fresh-Termux test report (2026-12-26)
+
+`@zengtao227` tested the 0.1.2 APK from the MR's `fdroid build` job on a clean Android 15
+emulator and reported three classes of defect; these are fixed in 0.1.3:
+
+1. **Release build crash.** Lifecycle 2.8.2 + Compose BOM 2024.06.00 + R8 threw
+   `CompositionLocal LocalLifecycleOwner not present` on every start. Both lifecycle
+   artifacts are now 2.8.3 (the version whose release notes fix Compose ≤1.6 under code
+   shrinking). A minified release build was installed and launched on device to verify.
+2. **Setup copy and unpinned engine.** Setup does download `jq`, `git`/`curl`/`tar` and
+   the toolkit before any tool is chosen; the permission-screen string, Fastlane
+   `full_description.txt` and README now say so. `Termux.kt` now pins the toolkit fetch
+   to `apk-v<versionName>` and refreshes a checkout whose marker does not match.
+3. **Fresh Termux could not install/start tools.**
+   - `requires.tools` named `node`/`pnpm` but nothing provisioned them. New
+     `step_ensure_node` / `step_ensure_pm2` steps now install Node.js, pnpm (9.15.4) and
+     PM2 on demand; they are wired into the pnpm install specs and every start/PM2 spec.
+   - PM2 was only installable from the TUI menu. The start actions and service actions
+     now ensure it first.
+   - Nanobot's hard `has_matching_jiter_wheel` preflight dead-locked a fresh device before
+     its deps step could install Python. It is replaced by an installable path: the deps
+     step installs Python, Rust and build tools, pip reuses `~/.hermes/wheel-cache` when a
+     matching wheel exists, and otherwise builds from source.
+   - Package steps use `droidai_pkg_install` (pkg → apt fallback, refreshed index,
+     `--force-confold`), the app bootstrap validates commands by running them and can
+     run `apt full-upgrade` when an installed command still fails, and the README no
+     longer claims `nodejs` is preinstalled in Termux.
 
 ## 5. Faster alternatives while the MR is in review
 

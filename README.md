@@ -5,7 +5,7 @@
 </p>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-1.19.0-blue.svg)](https://github.com/niyazmft/droid-ai-toolkit)
+[![Version](https://img.shields.io/badge/version-1.20.0-blue.svg)](https://github.com/niyazmft/droid-ai-toolkit)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Termux)-green.svg)](https://termux.dev/)
 
 A high-performance, automated toolkit for running AI tools — [OpenClaw](https://github.com/the-claw-team/openclaw), [Gemini CLI](https://github.com/google/gemini-cli), [n8n](https://github.com/n8n-io/n8n), [Ollama](https://ollama.com), [Hermes](https://hermes-agent.nousresearch.com), [Nanobot](https://github.com/nanobot-ai/nanobot), [Pi](https://github.com/earendil-works/pi-coding-agent), and [Paperclip](https://github.com/paperclipai/paperclip) — natively on non-rooted Android devices. This toolkit bypasses kernel restrictions (`renameat2`), patches hardcoded system paths, and optimizes execution for mobile environments.
@@ -110,7 +110,7 @@ Optional, and only if you want the feature it enables:
 
 ### Install
 
-1. Download **`droid-ai-0.1.2.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases) — it is a debug-signed build for sideloading.
+1. Download **`droid-ai-0.1.3.apk`** from [Releases](https://github.com/niyazmft/droid-ai-toolkit/releases) — it is a debug-signed build for sideloading.
 2. Open it and allow your browser or file manager to install unknown apps when Android asks.
 3. Launch **Droid AI** and tap **Set up** — it provisions the toolkit into Termux and reports what
    it is missing if something is.
@@ -130,7 +130,7 @@ Optional, and only if you want the feature it enables:
 - **Close other apps** to free up RAM. The installer auto-detects available memory, but Android's Low Memory Killer may terminate Termux if other apps are running.
 - **Connect to Wi-Fi**. Large downloads include Paperclip (~2GB), n8n, and Ollama models. Mobile data plans may be consumed quickly.
 - **Ensure free storage**: Paperclip needs ~2GB free; other tools need ~200–500MB each.
-- **Dependencies auto-installed**: `jq`, `whiptail` and `gum` are installed by the script if missing. `curl`, `git` and `nodejs` are expected to be present already (they are in a normal Termux install); PostgreSQL is installed only when you pick Paperclip.
+- **Dependencies installed on demand**: the app/setup installs `jq` and the fetch tools it needs; installing a tool installs what that tool requires (`nodejs`/`pnpm` for the Node tools, `pm2` for services, Python/Rust toolchains for Hermes/Nanobot). PostgreSQL is installed only when you pick Paperclip. If a just-installed command will not start because Termux's base packages are out of date, setup runs `apt full-upgrade` once and retries.
 
 ---
 

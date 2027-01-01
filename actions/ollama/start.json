@@ -10,6 +10,11 @@
     "tools": ["ollama"]
   },
   "steps": [
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "start", "title": "Start the server", "run": "step_ollama_start" }
   ]
 }

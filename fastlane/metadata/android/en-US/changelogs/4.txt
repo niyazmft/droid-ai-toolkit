@@ -1,0 +1,3 @@
+Fixes from F-Droid testing: the release build now starts reliably (Lifecycle 2.8.3),
+setup text matches what setup actually downloads, the Termux toolkit is pinned to the
+app's release, and fresh Termux installs provision Node.js, pnpm and PM2 on demand.

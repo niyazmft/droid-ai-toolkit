@@ -10,6 +10,11 @@
     "tools": ["hermes"]
   },
   "steps": [
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "start", "title": "Start the gateway", "run": "step_hermes_pm2" }
   ]
 }

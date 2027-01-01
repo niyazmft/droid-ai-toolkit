@@ -32,6 +32,96 @@ ensure_deps() {
     fi
 }
 
+# droidai_cmd_works <cmd> [args...] -- does the command exist AND actually run?
+#
+# `command -v git` passed on a fresh Termux while git died on a missing
+# libcrypto.so.4, so setup silently fell back to a tarball and later git-dependent
+# steps failed. Run a cheap version probe instead.
+droidai_cmd_works() {
+    command -v "$1" >/dev/null 2>&1 || return 1
+    "$@" >/dev/null 2>&1
+}
+
+# droidai_pkg_install <packages...> -- apt packages, non-interactive, with fallback.
+#
+# `pkg` is a wrapper and its own curl can fail on a clean Termux ("No mirror or
+# mirror group selected"); plain `apt` still works. Try pkg, refresh the index and
+# retry, then fall back to apt. --force-confold keeps an upgraded conffile from
+# blocking a headless run.
+droidai_pkg_install() {
+    local -a pkgs=("$@")
+    [ "${#pkgs[@]}" -gt 0 ] || return 0
+    export DEBIAN_FRONTEND=noninteractive
+    local -a opts=(-o Dpkg::Options::=--force-confold)
+    if command -v pkg >/dev/null 2>&1; then
+        if pkg install -y "${opts[@]}" "${pkgs[@]}"; then return 0; fi
+        pkg update -y "${opts[@]}" >/dev/null 2>&1 || true
+        if pkg install -y "${opts[@]}" "${pkgs[@]}"; then return 0; fi
+    fi
+    if command -v apt >/dev/null 2>&1; then
+        apt update >/dev/null 2>&1 || true
+        if apt install -y "${opts[@]}" "${pkgs[@]}"; then return 0; fi
+    fi
+    return 1
+}
+
+# droidai_link_node_lts -- expose nodejs-lts binaries from $PREFIX/opt/nodejs-lts.
+#
+# Termux installs nodejs-lts under opt/, and the app's actions call `node`/`npm`
+# from $TERMUX_BIN (the same symlinks paperclip_manual_install.sh creates).
+droidai_link_node_lts() {
+    local bin_dir="${TERMUX_BIN:-${PREFIX:-/data/data/com.termux/files/usr}/bin}"
+    local opt="${PREFIX:-/data/data/com.termux/files/usr}/opt/nodejs-lts/bin" b
+    [ -d "$opt" ] || return 0
+    mkdir -p "$bin_dir" 2>/dev/null || true
+    for b in node npm npx corepack; do
+        [ -x "$opt/$b" ] || continue
+        [ -e "$bin_dir/$b" ] && continue
+        ln -sf "$opt/$b" "$bin_dir/$b" 2>/dev/null || true
+    done
+}
+
+# ensure_nodejs -- make working node and npm available, installing them if missing.
+ensure_nodejs() {
+    if ! droidai_cmd_works node --version || ! droidai_cmd_works npm --version; then
+        echo "Installing Node.js (nodejs-lts or nodejs)..."
+        droidai_pkg_install nodejs-lts || droidai_pkg_install nodejs || {
+            echo "could not install Node.js"
+            return 1
+        }
+        droidai_link_node_lts
+    fi
+    droidai_cmd_works node --version || { echo "node is not runnable after install"; return 1; }
+    droidai_cmd_works npm --version || { echo "npm is not runnable after install"; return 1; }
+}
+
+# ensure_pnpm -- ensure pnpm exists. Pin 9.15.4 when installing: Paperclip's locked
+# workspace requires pnpm 9, and the other pnpm tools work with it too.
+ensure_pnpm() {
+    ensure_nodejs || return 1
+    if ! droidai_cmd_works pnpm --version; then
+        echo "Installing pnpm..."
+        NODE_OPTIONS="--max-old-space-size=$(get_mem_limit)" npm install -g pnpm@9.15.4 || {
+            echo "could not install pnpm"
+            return 1
+        }
+    fi
+    droidai_cmd_works pnpm --version || { echo "pnpm is not runnable after install"; return 1; }
+}
+
+# ensure_pm2 -- make PM2 available; every service start action needs it.
+ensure_pm2() {
+    ensure_nodejs || return 1
+    if ! droidai_cmd_works pm2 --version; then
+        echo "Installing PM2..."
+        NODE_OPTIONS="--max-old-space-size=$(get_mem_limit)" npm install -g pm2 || {
+            echo "could not install PM2"
+            return 1
+        }
+    fi
+    droidai_cmd_works pm2 --version || { echo "PM2 is not runnable after install"; return 1; }
+}
+
 get_mem_limit() {
     if [ -n "$_CACHED_MEM_LIMIT" ]; then
         echo "$_CACHED_MEM_LIMIT"
@@ -117,8 +207,7 @@ smart_pkg_install() {
             # ("File has unexpected size ... Mirror sync in progress?"). It clears
             # on its own, so refresh the index and try once more before giving up.
             warn_msg "Package install failed — refreshing the index and retrying once (mirror sync)"
-            execute "pkg update -y" "Refreshing the package database" || true
-            execute "pkg install -y ${to_install[*]}" "Installing missing system packages (${to_install[*]})" || return 1
+            execute "droidai_pkg_install ${to_install[*]}" "Installing missing system packages (${to_install[*]})" || return 1
         fi
     else
         status_msg "System packages already up to date"
