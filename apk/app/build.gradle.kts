@@ -23,11 +23,14 @@ android {
         applicationId = "dev.droidai.launcher"
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     signingConfigs {
         if (releaseKeystore != null) {
@@ -74,8 +77,8 @@ dependencies {
     // State holder (D13) and lifecycle-aware collection (E4). lifecycle-runtime-compose is
     // what makes collectAsStateWithLifecycle() available: without it a collector keeps
     // running while the screen is stopped, which is the cost the supervisor exists to avoid.
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.3")
     // Core icon set only (~40 glyphs). R8 keeps the ones referenced; extended is 2-4 MB
     // of icons we would never draw.
     implementation("androidx.compose.material:material-icons-core")

@@ -3,7 +3,7 @@
 ## Project Type
 
 Bash scripting toolkit **and a native Android app**, and the app is now shipped: the APK is
-released as a GitHub release asset (**`droid-ai-0.1.2.apk`**, debug-signed, beta). `install.sh`
+released as a GitHub release asset (**`droid-ai-0.1.3.apk`**, debug-signed, beta). `install.sh`
 is the executor and single source of truth for logic; `apk/` is a Kotlin/Compose client that
 drives it over `install.sh --api` (see `docs/CONTRACT.md`). `package.json` remains lint-only
 infrastructure.
@@ -682,13 +682,13 @@ removed automatically once `/rest/settings` reports
 `N8N_NODES_INCLUDE=[executeCommand,manualTrigger]` lines are removed. PM2 env
 handling still requires delete+start, not `pm2 restart`.
 
-## Android app release — v0.1.2 (GitHub Releases, F-Droid in review)
+## Android app release — v0.1.3 (GitHub Releases, F-Droid in review)
 
-The app ships as the release asset **`droid-ai-0.1.2.apk`** (debug-signed) beside the toolkit
+The app ships as the release asset **`droid-ai-0.1.3.apk`** (debug-signed) beside the toolkit
 release. Facts that matter when touching it:
 
 - `applicationId` `dev.droidai.launcher`, `minSdk 28` (Android 9), `targetSdk 34`, `versionName`
-  `0.1.2`, `versionCode 3`.
+  `0.1.3`, `versionCode 4`.
 - **Release builds are UNSIGNED unless `apk/keystore.properties` exists.** Since 0.1.1 the release
   variant is signed only when that gitignored file supplies `storeFile` / `storePassword` /
   `keyAlias` / `keyPassword`; otherwise `signingConfig = null` and `assembleRelease` emits
@@ -700,6 +700,13 @@ release. Facts that matter when touching it:
 - The app is a **client**: it runs `install.sh --api …` inside Termux. It has no root, never
   installs Linux packages itself beyond provisioning `jq`/`git`/`curl`/`tar` and the toolkit
   checkout, and cannot flip `allow-external-apps` (the one manual step a user must do).
+- **Pinned engine:** `Termux.kt` fetches the toolkit at tag `apk-v<versionName>`
+  (`apk-v0.1.3`) and records it in `.droidai-toolkit-ref`; a checkout whose marker does not
+  match is re-fetched. Keep the tag in sync with `versionName` when cutting release.
+- **Runtime deps are installed on demand:** `step_ensure_node` provisions Node.js + pnpm
+  (9.15.4), `step_ensure_pm2` provisions PM2; package steps use `droidai_pkg_install`
+  (pkg → apt fallback, force-confold) and the app bootstrap validates commands by running
+  them before falling back to `apt full-upgrade`.
 
 ### F-Droid (submission in review)
 
@@ -720,16 +727,17 @@ release. Facts that matter when touching it:
   `UpdateCheckMode: Tags ^apk-v([0-9.]+)$` (repo tags are `v1.x` *toolkit* tags, hence the
   prefix), and `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
   `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
-  The recipe's `commit` is `d2b04a9` (the commit that moved `fastlane/` to the repo root); it is
-  newer than tag `apk-v0.1.2` (`0c29042`) but has identical app source — the move was needed
-  because fdroidserver only scans fastlane metadata at the repo root or under `<subdir>/fastlane/`.
+  For 0.1.3 the recipe's `commit` is `93baa0c` (tag `apk-v0.1.3`), the commit containing the app
+  source and the root `fastlane/` changelog; the earlier 0.1.2 recipe pointed at `d2b04a9` (the
+  fastlane move) because fdroidserver only scans fastlane metadata at the repo root or under
+  `<subdir>/fastlane/`.
 - **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
   every build submitted to F-Droid, and the changelog filename *is* the versionCode
-  (`fastlane/metadata/android/en-US/changelogs/3.txt`).
+  (`fastlane/metadata/android/en-US/changelogs/4.txt`).
 - Listing copy, screenshots and changelogs live in `fastlane/metadata/android/en-US/` at the repo
   root (fdroidserver scans root `fastlane/` regardless of `subdir`; `apk/fastlane/` would be
   skipped when `subdir: apk/app`).
-- Signing: the GitHub release asset (`droid-ai-0.1.2.apk`) is **debug-signed** (built with
+- Signing: the GitHub release asset (`droid-ai-0.1.3.apk`) is **debug-signed** (built with
   `assembleDebug`, `CN=Android Debug`, v2 signature, `application-debuggable=true`) for
   sideloading; F-Droid builds `assembleRelease`, which is unsigned without `keystore.properties`,
   and signs with its own key. Different keys → switching installs needs an uninstall.

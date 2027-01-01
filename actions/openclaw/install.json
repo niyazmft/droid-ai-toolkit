@@ -29,6 +29,11 @@
       "idempotent": true
     },
     {
+      "id": "node",
+      "title": "Ensure Node.js and pnpm",
+      "run": "step_ensure_node"
+    },
+    {
       "id": "install",
       "title": "Install into its own project",
       "run": "step_pnpm_tool",
@@ -70,6 +75,11 @@
         ],
         "timeout_s": 120
       }
+    },
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
     },
     {
       "id": "pm2",

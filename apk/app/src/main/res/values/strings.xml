@@ -30,7 +30,7 @@
     <string name="home_install_anyway">Install anyway</string>
     <string name="home_install_termux_first">Install Termux first</string>
     <string name="home_install_the_f_droid_version_not">Install the F-Droid version, not the one from the Play Store — the Play Store copy is out of date and the app cannot work with it.</string>
-    <string name="home_nothing_is_downloaded_or_changed_until">Nothing is downloaded or changed until you choose to install a tool.</string>
+    <string name="home_nothing_is_downloaded_or_changed_until">After you allow this, setup downloads the toolkit and the few command-line tools it needs into Termux. No tools are installed until you choose one.</string>
     <string name="home_one_time_setup_in_termux">One-time setup in Termux</string>
     <string name="home_open_full_output">Open full output</string>
     <string name="home_open_termux_once_then_come_back">Open Termux once, then come back. Keeping this app open in the background helps.</string>

@@ -16,14 +16,14 @@ RepoType: git
 Repo: https://github.com/niyazmft/droid-ai-toolkit.git
 
 Builds:
-  - versionName: 0.1.2
-    versionCode: 3
-    commit: d2b04a9c645ba71986701f7f2b3dfc6f42f81048
+  - versionName: 0.1.3
+    versionCode: 4
+    commit: 93baa0ca4b3bd20a963b3a698babaee331dd823c
     subdir: apk/app
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^apk-v([0-9.]+)$
-CurrentVersion: 0.1.2
-CurrentVersionCode: 3
+CurrentVersion: 0.1.3
+CurrentVersionCode: 4

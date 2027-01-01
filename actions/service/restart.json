@@ -8,6 +8,11 @@
   "destructive": false,
   "requires": {},
   "steps": [
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
+    },
     { "id": "restart", "title": "Restart", "run": "step_pm2_service",
       "args": { "action": "restart" } }
   ]

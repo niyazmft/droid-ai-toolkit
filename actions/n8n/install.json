@@ -19,6 +19,11 @@
   },
   "steps": [
     {
+      "id": "node",
+      "title": "Ensure Node.js and pnpm",
+      "run": "step_ensure_node"
+    },
+    {
       "id": "deps",
       "title": "Ensure build tools",
       "run": "step_pkg_install",
@@ -59,6 +64,11 @@
       "title": "Write environment file",
       "run": "step_n8n_env",
       "idempotent": true
+    },
+    {
+      "id": "pm2deps",
+      "title": "Ensure PM2",
+      "run": "step_ensure_pm2"
     },
     {
       "id": "lan",
