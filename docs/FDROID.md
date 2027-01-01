@@ -383,6 +383,9 @@ emulator and reported three classes of defect; these are fixed in 0.1.3:
      run `apt full-upgrade` when an installed command still fails, and the README no
      longer claims `nodejs` is preinstalled in Termux.
 
+The 0.1.3 release commit is `93baa0ca4b3bd20a963b3a698babaee331dd823c` (tags `v1.20.0` and
+`apk-v0.1.3`); the recipe points at that full hash with `versionCode: 4`.
+
 ## 5. Faster alternatives while the MR is in review
 
 - **Self-hosted F-Droid repo** (`fdroidserver` + a GitHub Pages `fdroid/repo`): you

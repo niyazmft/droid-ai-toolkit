@@ -727,9 +727,10 @@ release. Facts that matter when touching it:
   `UpdateCheckMode: Tags ^apk-v([0-9.]+)$` (repo tags are `v1.x` *toolkit* tags, hence the
   prefix), and `AntiFeatures: NonFreeAdd` (the catalogue can install n8n, which is SUL-licensed).
   `fdroid rewritemeta` must leave the file byte-identical — that is the formatting check.
-  The recipe's `commit` is `d2b04a9` (the commit that moved `fastlane/` to the repo root); it is
-  newer than tag `apk-v0.1.2` (`0c29042`) but has identical app source — the move was needed
-  because fdroidserver only scans fastlane metadata at the repo root or under `<subdir>/fastlane/`.
+  For 0.1.3 the recipe's `commit` is `93baa0c` (tag `apk-v0.1.3`), the commit containing the app
+  source and the root `fastlane/` changelog; the earlier 0.1.2 recipe pointed at `d2b04a9` (the
+  fastlane move) because fdroidserver only scans fastlane metadata at the repo root or under
+  `<subdir>/fastlane/`.
 - **Versioning rule:** app releases are tagged `apk-vX.Y.Z`; `versionCode` must be incremented for
   every build submitted to F-Droid, and the changelog filename *is* the versionCode
   (`fastlane/metadata/android/en-US/changelogs/4.txt`).
